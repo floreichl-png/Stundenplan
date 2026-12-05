@@ -41,7 +41,9 @@ jobs:
             echo "Secret FEED_TOKEN fehlt oder ist kuerzer als 20 Zeichen."
             exit 1
           fi
-          OUTPUT="public/${FEED_TOKEN}.ics" python untis_ical.py
+          OUTPUT="public/${FEED_TOKEN}.ics" \
+          OUTPUT_EXAMS="public/${FEED_TOKEN}-arbeiten.ics" \
+          python untis_ical.py
 
       - uses: actions/configure-pages@v5
 
