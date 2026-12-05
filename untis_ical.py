@@ -89,10 +89,19 @@ class Untis:
             raise UntisError(method, err.get("code"), err.get("message", "unbekannter Fehler"))
         return data.get("result")
 
-    def get_json(self, path: str, params: dict):
+    def bearer_token(self) -> str:
+        """Sitzungsgebundener Schluessel, den neuere WebUntis-Versionen fuer /api verlangen."""
+        req = urllib.request.Request(self.base + "/api/token/new",
+                                     headers={"User-Agent": "stundenplan-ical/1.0"})
+        with self.opener.open(req, timeout=30) as resp:
+            return resp.read().decode().strip().strip('"')
+
+    def get_json(self, path: str, params: dict, token: str = ""):
         url = self.base + path + "?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url, headers={"Accept": "application/json",
-                                                   "User-Agent": "stundenplan-ical/1.0"})
+        headers = {"Accept": "application/json", "User-Agent": "stundenplan-ical/1.0"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, headers=headers)
         with self.opener.open(req, timeout=30) as resp:
             return json.load(resp)
 
@@ -178,7 +187,12 @@ def fetch_exams(untis: Untis, etype: int, eid: int, start: dt.date, end: dt.date
     elif etype == KLASSE:
         params["klasseId"] = eid
     try:
-        data = untis.get_json("/api/exams", params)
+        try:
+            data = untis.get_json("/api/exams", params)
+        except urllib.error.HTTPError as e:
+            if e.code not in (401, 403):
+                raise
+            data = untis.get_json("/api/exams", params, untis.bearer_token())
         exams = (data.get("data") or {}).get("exams") if isinstance(data, dict) else None
         if exams is not None:
             out = []
