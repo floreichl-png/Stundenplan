@@ -66,7 +66,8 @@ class UntisError(Exception):
 
 class Untis:
     def __init__(self, server: str, school: str):
-        self.url = f"https://{server}/WebUntis/jsonrpc.do?" + urllib.parse.urlencode({"school": school})
+        self.base = f"https://{server}/WebUntis"
+        self.url = f"{self.base}/jsonrpc.do?" + urllib.parse.urlencode({"school": school})
         jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
@@ -87,6 +88,13 @@ class Untis:
             err = data["error"]
             raise UntisError(method, err.get("code"), err.get("message", "unbekannter Fehler"))
         return data.get("result")
+
+    def get_json(self, path: str, params: dict):
+        url = self.base + path + "?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"Accept": "application/json",
+                                                   "User-Agent": "stundenplan-ical/1.0"})
+        with self.opener.open(req, timeout=30) as resp:
+            return json.load(resp)
 
     def login(self, user: str, password: str) -> dict:
         return self.call("authenticate", {"user": user, "password": password, "client": "stundenplan-ical"})
@@ -127,6 +135,88 @@ def resolve_element(untis: Untis, auth: dict) -> tuple[int, int]:
         return ptype, pid
     sys.exit("Zu diesem Zugang gehoert kein persoenlicher Stundenplan. "
              "Bitte WEBUNTIS_KLASSE setzen (z. B. 13a).")
+
+
+# --------------------------------------------------------------- Arbeiten ---
+
+def ymd(d: dt.date) -> int:
+    return int(d.strftime("%Y%m%d"))
+
+
+def plain(items) -> list[str]:
+    out = []
+    for i in items or []:
+        n = i if isinstance(i, str) else (i.get("longname") or i.get("longName") or i.get("name") or "")
+        n = str(n).strip()
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def make_exam(date, start, end, kind: str, subject: str, rooms: str, notes: list[str]) -> dict:
+    allday = not start or not end
+    return {
+        "date": parse_date(date),
+        "start": dt.time(0, 0) if allday else parse_time(start),
+        "end": dt.time(0, 0) if allday else parse_time(end),
+        "allday": allday,
+        "title": f"{kind}|{subject}",
+        "summary": f"{kind}: {subject}",
+        "location": rooms,
+        "description": "\n".join(n for n in notes if n),
+        "cancelled": False,
+    }
+
+
+def fetch_exams(untis: Untis, etype: int, eid: int, start: dt.date, end: dt.date) -> tuple[list[dict], str]:
+    """Arbeiten abrufen: zuerst ueber die Web-API (wie die Seite 'Meine Pruefungen'),
+    sonst ueber JSON-RPC getExams."""
+    errors = []
+    params = {"startDate": ymd(start), "endDate": ymd(end), "klasseId": -1, "withGrades": "false"}
+    if etype == 5:
+        params["studentId"] = eid
+    elif etype == KLASSE:
+        params["klasseId"] = eid
+    try:
+        data = untis.get_json("/api/exams", params)
+        exams = (data.get("data") or {}).get("exams") if isinstance(data, dict) else None
+        if exams is not None:
+            out = []
+            for x in exams:
+                subject = (x.get("subject") or x.get("name") or "Arbeit").strip()
+                notes = []
+                if x.get("name") and x["name"].strip() != subject:
+                    notes.append(x["name"].strip())
+                if plain(x.get("teachers")):
+                    notes.append("Lehrkraft: " + ", ".join(plain(x.get("teachers"))))
+                if (x.get("text") or "").strip():
+                    notes.append(x["text"].strip())
+                out.append(make_exam(x.get("examDate"), x.get("startTime"), x.get("endTime"),
+                                     (x.get("examType") or "Arbeit").strip(), subject,
+                                     ", ".join(plain(x.get("rooms"))), notes))
+            return out, "Web-API"
+        keys = ", ".join(list(data)[:5]) if isinstance(data, dict) else type(data).__name__
+        errors.append(f"Web-API: unerwartete Antwort ({keys})")
+    except Exception as e:
+        errors.append(f"Web-API: {e}")
+
+    try:
+        subjects = {s["id"]: (s.get("longName") or s.get("name")) for s in untis.call("getSubjects") or []}
+        out = []
+        for t in untis.call("getExamTypes") or []:
+            kind = (t.get("longName") or t.get("name") or "Arbeit").strip()
+            for x in untis.call("getExams", {"examTypeId": t["id"], "startDate": ymd(start),
+                                             "endDate": ymd(end)}) or []:
+                if etype == 5 and x.get("students") and eid not in x["students"]:
+                    continue
+                if etype == KLASSE and x.get("classes") and eid not in x["classes"]:
+                    continue
+                out.append(make_exam(x.get("date"), x.get("startTime"), x.get("endTime"), kind,
+                                     subjects.get(x.get("subject"), "Arbeit"), "", []))
+        return out, "JSON-RPC"
+    except Exception as e:
+        errors.append(f"JSON-RPC: {e}")
+    raise RuntimeError(" | ".join(errors))
 
 
 # ------------------------------------------------------------- Umwandlung ---
@@ -258,14 +348,18 @@ def build_ics(events: list[dict], calname: str, element_key: str) -> str:
     for e in events:
         uid_src = f"{element_key}|{e['date']}|{e['start']}|{e['title']}|{e['location']}"
         uid = hashlib.sha1(uid_src.encode()).hexdigest()[:20]
-        lines += [
-            "BEGIN:VEVENT",
-            f"UID:{uid}@stundenplan-ical",
-            f"DTSTAMP:{now}",
-            f"DTSTART;TZID={TZID}:{stamp(e['date'], e['start'])}",
-            f"DTEND;TZID={TZID}:{stamp(e['date'], e['end'])}",
-            f"SUMMARY:{esc(e['summary'])}",
-        ]
+        lines += ["BEGIN:VEVENT", f"UID:{uid}@stundenplan-ical", f"DTSTAMP:{now}"]
+        if e.get("allday"):
+            lines += [
+                f"DTSTART;VALUE=DATE:{e['date']:%Y%m%d}",
+                f"DTEND;VALUE=DATE:{e['date'] + dt.timedelta(days=1):%Y%m%d}",
+            ]
+        else:
+            lines += [
+                f"DTSTART;TZID={TZID}:{stamp(e['date'], e['start'])}",
+                f"DTEND;TZID={TZID}:{stamp(e['date'], e['end'])}",
+            ]
+        lines.append(f"SUMMARY:{esc(e['summary'])}")
         if e["location"]:
             lines.append(f"LOCATION:{esc(e['location'])}")
         if e["description"]:
@@ -309,6 +403,8 @@ def main() -> None:
     except urllib.error.URLError as e:
         sys.exit(f"WebUntis-Server nicht erreichbar: {e}")
 
+    exams_output = env("OUTPUT_EXAMS", "")
+    exams: list[dict] = []
     raw: list[dict] = []
     ok = failed = 0
     try:
@@ -335,6 +431,20 @@ def main() -> None:
                     err = e
             print(f"Woche ab {ws:%d.%m.%Y} uebersprungen: {err}")
             failed += 1
+
+        if exams_output:
+            try:
+                exam_end = today + dt.timedelta(days=180)
+                try:
+                    sy = untis.call("getCurrentSchoolyear") or {}
+                    if sy.get("endDate"):
+                        exam_end = parse_date(sy["endDate"])
+                except Exception:
+                    pass
+                exams, source = fetch_exams(untis, etype, eid, first, exam_end)
+                print(f"{len(exams)} Arbeiten gefunden (Quelle: {source}).")
+            except Exception as e:
+                print(f"Arbeiten konnten nicht abgerufen werden: {e}")
     finally:
         untis.logout()
 
@@ -347,6 +457,12 @@ def main() -> None:
     with open(output, "w", encoding="utf-8", newline="") as f:
         f.write(build_ics(events, calname, f"{etype}-{eid}"))
     print(f"{len(events)} Termine geschrieben ({ok} Wochen abgerufen, {failed} uebersprungen).")
+
+    if exams_output:
+        exams.sort(key=lambda e: (e["date"], e["start"]))
+        os.makedirs(os.path.dirname(exams_output) or ".", exist_ok=True)
+        with open(exams_output, "w", encoding="utf-8", newline="") as f:
+            f.write(build_ics(exams, f"{calname} – Arbeiten", f"{etype}-{eid}-ex"))
 
 
 if __name__ == "__main__":
