@@ -1,1 +1,66 @@
+name: Stundenplan aktualisieren
 
+on:
+  schedule:
+    # stuendlich von ca. 5 bis 20 Uhr deutscher Zeit (Angaben in UTC)
+    - cron: "7 4-19 * * *"
+  workflow_dispatch: # erlaubt den manuellen Start ueber "Run workflow"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Stundenplan von WebUntis abrufen
+        env:
+          WEBUNTIS_SERVER: ${{ vars.WEBUNTIS_SERVER || 'gds2.webuntis.com' }}
+          WEBUNTIS_SCHOOL: ${{ secrets.WEBUNTIS_SCHOOL }}
+          WEBUNTIS_USER: ${{ secrets.WEBUNTIS_USER }}
+          WEBUNTIS_PASSWORD: ${{ secrets.WEBUNTIS_PASSWORD }}
+          WEBUNTIS_KLASSE: ${{ vars.WEBUNTIS_KLASSE }}
+          FEED_TOKEN: ${{ secrets.FEED_TOKEN }}
+        run: |
+          if [ ${#FEED_TOKEN} -lt 20 ]; then
+            echo "Secret FEED_TOKEN fehlt oder ist kuerzer als 20 Zeichen."
+            exit 1
+          fi
+          OUTPUT="public/${FEED_TOKEN}.ics" python untis_ical.py
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      # GitHub pausiert Zeitplaene in oeffentlichen Repos nach 60 Tagen ohne
+      # Aktivitaet. Ein leerer Commit alle ~45 Tage haelt den Ablauf am Leben.
+      - name: Zeitplan aktiv halten
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $(( (now - last) / 86400 )) -ge 45 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Zeitplan aktiv halten"
+            git push
+          fi
