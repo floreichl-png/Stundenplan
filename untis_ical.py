@@ -21,6 +21,7 @@ Optional:
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import hashlib
 import http.cookiejar
@@ -69,6 +70,10 @@ class Untis:
         self.base = f"https://{server}/WebUntis"
         self.url = f"{self.base}/jsonrpc.do?" + urllib.parse.urlencode({"school": school})
         jar = http.cookiejar.CookieJar()
+        # Cookie, mit dem die Web-App die Schule kennzeichnet (wird fuer /api/rest benoetigt)
+        jar.set_cookie(http.cookiejar.Cookie(
+            0, "schoolname", '"_' + base64.b64encode(school.encode()).decode() + '"', None, False,
+            server, False, False, "/", True, True, None, False, None, None, {}))
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
     def call(self, method: str, params=None):
@@ -177,10 +182,92 @@ def make_exam(date, start, end, kind: str, subject: str, rooms: str, notes: list
     }
 
 
+def rest_exam_event(x: dict) -> dict:
+    """Eintrag vom Typ EXAM aus /api/rest/view/v1/timetable/entries umwandeln."""
+    found: dict[str, list[str]] = {}
+    for k, v in x.items():
+        if k.startswith("position") and isinstance(v, list):
+            for slot in v:
+                cur = (slot or {}).get("current") or {}
+                n = (cur.get("longName") or cur.get("shortName") or "").strip()
+                if n and n not in found.setdefault(cur.get("type", ""), []):
+                    found[cur.get("type", "")].append(n)
+    subject = ", ".join(found.get("SUBJECT", [])) or "Arbeit"
+    rooms = [r for r in (", ".join(found.get("ROOM", [])),) if r]
+    # Raumkuerzel statt "Klassenraum" bevorzugen
+    short_rooms = []
+    for k, v in x.items():
+        if k.startswith("position") and isinstance(v, list):
+            for slot in v:
+                cur = (slot or {}).get("current") or {}
+                if cur.get("type") == "ROOM" and cur.get("shortName") and cur["shortName"] not in short_rooms:
+                    short_rooms.append(cur["shortName"])
+    notes = []
+    info = (x.get("lessonInfo") or "").strip()
+    if info:
+        notes.append(info)
+    for t in x.get("texts") or []:
+        txt = (t.get("text") or "").strip()
+        if txt and txt not in notes:
+            notes.append(txt)
+    for key in ("lessonText", "substitutionText", "notesAll"):
+        txt = (x.get(key) or "").strip()
+        if txt and txt not in notes:
+            notes.append(txt)
+    if found.get("TEACHER"):
+        notes.append("Lehrkraft: " + ", ".join(found["TEACHER"]))
+    start = dt.datetime.fromisoformat(x["duration"]["start"])
+    end = dt.datetime.fromisoformat(x["duration"]["end"])
+    cancelled = x.get("status") == "CANCELLED"
+    return {
+        "date": start.date(),
+        "start": start.time(),
+        "end": end.time(),
+        "allday": False,
+        "title": f"Arbeit|{subject}",
+        "summary": ("Entfall: " if cancelled else "") + f"Arbeit: {subject}",
+        "location": ", ".join(short_rooms) or (rooms[0] if rooms else ""),
+        "description": "\n".join(notes),
+        "cancelled": cancelled,
+    }
+
+
+def fetch_exams_rest(untis: Untis, etype: int, eid: int, start: dt.date, end: dt.date) -> list[dict]:
+    """Arbeiten aus dem Stundenplan der Web-App lesen (dort gelb markiert)."""
+    rtype = {5: "STUDENT", KLASSE: "CLASS"}.get(etype, "STUDENT")
+    token = untis.bearer_token()
+    out, seen = [], set()
+    day = start
+    while day <= end:
+        week_end = min(day + dt.timedelta(days=6), end)
+        data = untis.get_json("/api/rest/view/v1/timetable/entries", {
+            "start": day.isoformat(), "end": week_end.isoformat(), "format": 3,
+            "resourceType": rtype, "resources": eid, "periodTypes": "",
+            "timetableType": "MY_TIMETABLE" if rtype == "STUDENT" else "STANDARD",
+            "layout": "START_TIME",
+        }, token)
+        for d in data.get("days") or []:
+            for key in ("gridEntries", "dayEntries", "backEntries"):
+                for x in d.get(key) or []:
+                    if not isinstance(x, dict) or x.get("type") != "EXAM":
+                        continue
+                    ident = (tuple(x.get("ids") or []), x.get("duration", {}).get("start"))
+                    if ident in seen:
+                        continue
+                    seen.add(ident)
+                    out.append(rest_exam_event(x))
+        day = week_end + dt.timedelta(days=1)
+    return out
+
+
 def fetch_exams(untis: Untis, etype: int, eid: int, start: dt.date, end: dt.date) -> tuple[list[dict], str]:
-    """Arbeiten abrufen: zuerst ueber die Web-API (wie die Seite 'Meine Pruefungen'),
-    sonst ueber JSON-RPC getExams."""
+    """Arbeiten abrufen: zuerst aus dem Stundenplan der Web-App, dann ueber die
+    Pruefungs-Schnittstellen (bei vielen Schulen fuer Schueler gesperrt)."""
     errors = []
+    try:
+        return fetch_exams_rest(untis, etype, eid, start, end), "Web-Stundenplan"
+    except Exception as e:
+        errors.append(f"Web-Stundenplan: {e}")
     params = {"startDate": ymd(start), "endDate": ymd(end), "klasseId": -1, "withGrades": "false"}
     if etype == 5:
         params["studentId"] = eid
