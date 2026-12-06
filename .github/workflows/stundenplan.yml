@@ -51,7 +51,18 @@ jobs:
         with:
           path: public
 
+      # GitHub findet das eben hochgeladene Paket gelegentlich nicht sofort
+      # ("No artifacts named github-pages"). Dann kurz warten und erneut versuchen.
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Kurz warten vor zweitem Versuch
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+
+      - id: deploy_retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       # GitHub pausiert Zeitplaene in oeffentlichen Repos nach 60 Tagen ohne
