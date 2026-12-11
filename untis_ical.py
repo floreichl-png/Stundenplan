@@ -46,7 +46,7 @@ RENAME = [
 ]
 # Stunden ausblenden: (Textteil in Fachname oder Kuerzel, Wochentag 0=Mo ... 4=Fr, None = jeden Tag)
 EXCLUDE = [
-    ("global", 1),  # Global Studies am Dienstag, die Stunde gilt nicht fuer mich
+    ("glob", 1),  # Global Studies (Kuerzel GlobS) am Dienstag, die Stunde gilt nicht fuer mich
 ]
 EXAM_PREFIX = "📝 Arbeit"          # so erscheinen Arbeiten im Kalender
 EXAM_ALARMS = ["-P2D"]            # Erinnerung 2 Tage vor jeder Arbeit
