@@ -39,10 +39,11 @@ MERGE_GAP = dt.timedelta(minutes=15)  # Doppelstunden mit kurzer Pause zusammenf
 
 # ------------------------------------------------- Persoenliche Anpassungen ---
 # Fachnamen umbenennen: (Textteil im Fachnamen, neuer Name). Erster Treffer gilt.
+# Geprueft wird der lange Fachname und das Kuerzel (z. B. "Spa").
 RENAME = [
     ("mathe", "Mathe"),
     ("deutsch", "Deutsch"),
-    ("spanisch", "😡 Spanisch 😡"),
+    ("spa", "😡 Spanisch GRR 😡"),
 ]
 # Stunden ausblenden: (Textteil in Fachname oder Kuerzel, Wochentag 0=Mo ... 4=Fr, None = jeden Tag)
 EXCLUDE = [
@@ -54,12 +55,11 @@ NOTIFY_DAYS_AHEAD = 14            # Push bei Ausfall nur fuer die naechsten 14 T
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
 
-def nice_subject(name: str) -> str:
-    low = name.lower()
+def nice_subject(name: str, short: str = "") -> str:
     for pattern, new in RENAME:
-        if pattern in low:
+        if pattern in name.lower() or (short and pattern in short.lower()):
             return new
-    return name
+    return name or short
 
 
 def is_excluded(raw_names: list[str], date: dt.date) -> bool:
@@ -234,7 +234,8 @@ def rest_exam_event(x: dict) -> dict:
         if k.startswith("position") and isinstance(v, list):
             for slot in v:
                 cur = (slot or {}).get("current") or {}
-                n = (cur.get("longName") or cur.get("shortName") or "").strip()
+                long_, short = (cur.get("longName") or "").strip(), (cur.get("shortName") or "").strip()
+                n = nice_subject(long_, short) if cur.get("type") == "SUBJECT" else (long_ or short)
                 if n and n not in found.setdefault(cur.get("type", ""), []):
                     found[cur.get("type", "")].append(n)
     subject = ", ".join(found.get("SUBJECT", [])) or "Arbeit"
@@ -380,9 +381,9 @@ def names(items, key: str = "longname") -> list[str]:
 def to_event(p: dict) -> dict:
     raw_subjects = names(p.get("su")) + names(p.get("su"), "name")
     subjects: list[str] = []
-    for n in names(p.get("su")):
-        n = nice_subject(n)
-        if n not in subjects:
+    for s in p.get("su") or []:
+        n = nice_subject((s.get("longname") or "").strip(), (s.get("name") or "").strip())
+        if n and n not in subjects:
             subjects.append(n)
     title = ", ".join(subjects) or (p.get("lstext") or "").strip() or "Unterricht"
     rooms = names(p.get("ro"), "name")
@@ -679,10 +680,15 @@ def main() -> None:
                  "Zugriff ueber die Schnittstelle vermutlich gesperrt.")
 
     all_lessons = [to_event(p) for p in raw]
+    for _, new in RENAME:
+        n = sum(1 for e in all_lessons if new in e["title"])
+        print(f"Umbenannt zu '{new}': {n} Einzelstunden")
     lessons = [e for e in all_lessons if not e["excluded"]]
     hidden = len(all_lessons) - len(lessons)
+    # Arbeiten stehen im eigenen Kalender (eigene Farbe); die Stunde zur gleichen Zeit
+    # wird hier entfernt, damit nichts doppelt erscheint.
     lessons = merge(drop_exam_lessons(lessons, exams))
-    events = sorted(lessons + exams, key=lambda e: (e["date"], e["start"], e["summary"]))
+    events = sorted(lessons, key=lambda e: (e["date"], e["start"], e["summary"]))
     key = f"{etype}-{eid}"
 
     prev_url = env("PREVIOUS_FEED_URL", "")
@@ -702,8 +708,8 @@ def main() -> None:
     os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
     with open(output, "w", encoding="utf-8", newline="") as f:
         f.write(build_ics(events, calname, key))
-    print(f"{len(events)} Termine geschrieben ({ok} Wochen abgerufen, {failed} uebersprungen, "
-          f"{hidden} ausgeblendete Einzelstunden, {len(exams)} Arbeiten).")
+    print(f"{len(events)} Stunden geschrieben ({ok} Wochen abgerufen, {failed} uebersprungen, "
+          f"{hidden} ausgeblendete Einzelstunden); {len(exams)} Arbeiten im eigenen Kalender.")
 
     if exams_output:
         exams.sort(key=lambda e: (e["date"], e["start"]))
