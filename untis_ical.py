@@ -686,6 +686,15 @@ def main() -> None:
 
     prev_url = env("PREVIOUS_FEED_URL", "")
     topic = env("NTFY_TOPIC", "")
+    if topic and env("NTFY_TEST", "") == "true":
+        try:
+            notify(topic, "Test: Stundenplan-Kalender",
+                   "Push-Nachrichten funktionieren ✅ So meldet sich der Kalender, wenn eine Stunde ausfällt.")
+            print("Test-Nachricht an ntfy gesendet.")
+        except Exception as ex:
+            print(f"Test-Nachricht fehlgeschlagen: {ex}")
+    elif env("NTFY_TEST", "") == "true":
+        print("Test-Nachricht nicht moeglich: Secret NTFY_TOPIC fehlt.")
     if topic and prev_url:
         announce_cancellations(events, key, previous_states(prev_url), topic)
 
