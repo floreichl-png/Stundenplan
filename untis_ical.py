@@ -500,6 +500,7 @@ def event_uid(e: dict, element_key: str) -> str:
 def previous_states(url: str) -> dict[str, str] | None:
     """UID -> STATUS aus dem zuletzt veroeffentlichten Kalender."""
     try:
+        url = urllib.parse.quote(url, safe=":/?=&%")  # Umlaute im FEED_TOKEN zulassen
         req = urllib.request.Request(url, headers={"User-Agent": "stundenplan-ical/1.0"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             text = resp.read().decode("utf-8")
