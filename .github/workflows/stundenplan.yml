@@ -28,6 +28,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - id: pages
+        uses: actions/configure-pages@v5
+
       - name: Stundenplan von WebUntis abrufen
         env:
           WEBUNTIS_SERVER: ${{ vars.WEBUNTIS_SERVER || 'gds2.webuntis.com' }}
@@ -36,6 +39,8 @@ jobs:
           WEBUNTIS_PASSWORD: ${{ secrets.WEBUNTIS_PASSWORD }}
           WEBUNTIS_KLASSE: ${{ vars.WEBUNTIS_KLASSE }}
           FEED_TOKEN: ${{ secrets.FEED_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PAGES_BASE: ${{ steps.pages.outputs.base_url }}
         run: |
           if [ ${#FEED_TOKEN} -lt 20 ]; then
             echo "Secret FEED_TOKEN fehlt oder ist kuerzer als 20 Zeichen."
@@ -43,9 +48,8 @@ jobs:
           fi
           OUTPUT="public/${FEED_TOKEN}.ics" \
           OUTPUT_EXAMS="public/${FEED_TOKEN}-arbeiten.ics" \
+          PREVIOUS_FEED_URL="${PAGES_BASE}/${FEED_TOKEN}.ics" \
           python untis_ical.py
-
-      - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
