@@ -31,10 +31,42 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
 TZID = "Europe/Berlin"
 KLASSE = 1
 MERGE_GAP = dt.timedelta(minutes=15)  # Doppelstunden mit kurzer Pause zusammenfassen
+
+# ------------------------------------------------- Persoenliche Anpassungen ---
+# Fachnamen umbenennen: (Textteil im Fachnamen, neuer Name). Erster Treffer gilt.
+RENAME = [
+    ("mathe", "Mathe"),
+    ("deutsch", "Deutsch"),
+    ("spanisch", "😡 Spanisch 😡"),
+]
+# Stunden ausblenden: (Textteil in Fachname oder Kuerzel, Wochentag 0=Mo ... 4=Fr, None = jeden Tag)
+EXCLUDE = [
+    ("global", 1),  # Global Studies am Dienstag, die Stunde gilt nicht fuer mich
+]
+EXAM_PREFIX = "📝 Arbeit"          # so erscheinen Arbeiten im Kalender
+EXAM_ALARMS = ["-P2D"]            # Erinnerung 2 Tage vor jeder Arbeit
+NOTIFY_DAYS_AHEAD = 14            # Push bei Ausfall nur fuer die naechsten 14 Tage
+WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+
+def nice_subject(name: str) -> str:
+    low = name.lower()
+    for pattern, new in RENAME:
+        if pattern in low:
+            return new
+    return name
+
+
+def is_excluded(raw_names: list[str], date: dt.date) -> bool:
+    for pattern, weekday in EXCLUDE:
+        if any(pattern in n.lower() for n in raw_names) and (weekday is None or date.weekday() == weekday):
+            return True
+    return False
 
 VTIMEZONE = [
     "BEGIN:VTIMEZONE",
@@ -167,19 +199,32 @@ def plain(items) -> list[str]:
     return out
 
 
-def make_exam(date, start, end, kind: str, subject: str, rooms: str, notes: list[str]) -> dict:
-    allday = not start or not end
+def exam_dict(date: dt.date, start: dt.time | None, end: dt.time | None, subject: str,
+              rooms: str, notes: list[str], cancelled: bool = False, kind: str = "") -> dict:
+    allday = start is None or end is None
+    subject = nice_subject(subject)
+    if kind:
+        notes = [kind] + [n for n in notes if n != kind]
     return {
-        "date": parse_date(date),
-        "start": dt.time(0, 0) if allday else parse_time(start),
-        "end": dt.time(0, 0) if allday else parse_time(end),
+        "date": date,
+        "start": dt.time(0, 0) if allday else start,
+        "end": dt.time(0, 0) if allday else end,
         "allday": allday,
-        "title": f"{kind}|{subject}",
-        "summary": f"{kind}: {subject}",
+        "subject": subject,
+        "title": f"Arbeit|{subject}",
+        "summary": ("Entfall: " if cancelled else "") + f"{EXAM_PREFIX}: {subject}",
         "location": rooms,
         "description": "\n".join(n for n in notes if n),
-        "cancelled": False,
+        "cancelled": cancelled,
+        "alarms": [] if cancelled else list(EXAM_ALARMS),
+        "exam": True,
     }
+
+
+def make_exam(date, start, end, kind: str, subject: str, rooms: str, notes: list[str]) -> dict:
+    has_time = bool(start) and bool(end)
+    return exam_dict(parse_date(date), parse_time(start) if has_time else None,
+                     parse_time(end) if has_time else None, subject, rooms, notes, kind=kind)
 
 
 def rest_exam_event(x: dict) -> dict:
@@ -218,18 +263,9 @@ def rest_exam_event(x: dict) -> dict:
         notes.append("Lehrkraft: " + ", ".join(found["TEACHER"]))
     start = dt.datetime.fromisoformat(x["duration"]["start"])
     end = dt.datetime.fromisoformat(x["duration"]["end"])
-    cancelled = x.get("status") == "CANCELLED"
-    return {
-        "date": start.date(),
-        "start": start.time(),
-        "end": end.time(),
-        "allday": False,
-        "title": f"Arbeit|{subject}",
-        "summary": ("Entfall: " if cancelled else "") + f"Arbeit: {subject}",
-        "location": ", ".join(short_rooms) or (rooms[0] if rooms else ""),
-        "description": "\n".join(notes),
-        "cancelled": cancelled,
-    }
+    return exam_dict(start.date(), start.time(), end.time(), subject,
+                     ", ".join(short_rooms) or (rooms[0] if rooms else ""), notes,
+                     cancelled=x.get("status") == "CANCELLED")
 
 
 def fetch_exams_rest(untis: Untis, etype: int, eid: int, start: dt.date, end: dt.date) -> list[dict]:
@@ -342,7 +378,13 @@ def names(items, key: str = "longname") -> list[str]:
 
 
 def to_event(p: dict) -> dict:
-    title = ", ".join(names(p.get("su"))) or (p.get("lstext") or "").strip() or "Unterricht"
+    raw_subjects = names(p.get("su")) + names(p.get("su"), "name")
+    subjects: list[str] = []
+    for n in names(p.get("su")):
+        n = nice_subject(n)
+        if n not in subjects:
+            subjects.append(n)
+    title = ", ".join(subjects) or (p.get("lstext") or "").strip() or "Unterricht"
     rooms = names(p.get("ro"), "name")
     teachers = names(p.get("te"))
     code = p.get("code")  # None, "cancelled" oder "irregular"
@@ -375,16 +417,32 @@ def to_event(p: dict) -> dict:
     else:
         summary = title
 
+    date = parse_date(p["date"])
     return {
-        "date": parse_date(p["date"]),
+        "date": date,
         "start": parse_time(p["startTime"]),
         "end": parse_time(p["endTime"]),
+        "subject": title,
         "title": title,
         "summary": summary,
         "location": ", ".join(rooms),
         "description": "\n".join(notes),
         "cancelled": code == "cancelled",
+        "excluded": is_excluded(raw_subjects, date),
     }
+
+
+def drop_exam_lessons(events: list[dict], exams: list[dict]) -> list[dict]:
+    """Stunde entfernen, wenn zur gleichen Zeit eine Arbeit im selben Fach eingetragen ist."""
+    out = []
+    for e in events:
+        covered = any(
+            x["date"] == e["date"] and not x.get("allday") and not x["cancelled"]
+            and x["subject"] == e["subject"] and x["start"] < e["end"] and e["start"] < x["end"]
+            for x in exams)
+        if not covered:
+            out.append(e)
+    return out
 
 
 def merge(events: list[dict]) -> list[dict]:
@@ -432,6 +490,71 @@ def stamp(d: dt.date, t: dt.time) -> str:
     return dt.datetime.combine(d, t).strftime("%Y%m%dT%H%M%S")
 
 
+def event_uid(e: dict, element_key: str) -> str:
+    uid_src = f"{element_key}|{e['date']}|{e['start']}|{e['title']}|{e['location']}"
+    return hashlib.sha1(uid_src.encode()).hexdigest()[:20] + "@stundenplan-ical"
+
+
+# ------------------------------------------------------- Push bei Ausfall ---
+
+def previous_states(url: str) -> dict[str, str] | None:
+    """UID -> STATUS aus dem zuletzt veroeffentlichten Kalender."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "stundenplan-ical/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            text = resp.read().decode("utf-8")
+    except Exception as e:
+        print(f"Vorheriger Kalender nicht lesbar, keine Ausfall-Benachrichtigung in diesem Lauf ({e}).")
+        return None
+    text = text.replace("\r\n ", "").replace("\n ", "")
+    states: dict[str, str] = {}
+    uid = status = None
+    for line in text.splitlines():
+        if line == "BEGIN:VEVENT":
+            uid = status = None
+        elif line.startswith("UID:"):
+            uid = line[4:]
+        elif line.startswith("STATUS:"):
+            status = line[7:]
+        elif line == "END:VEVENT" and uid:
+            states[uid] = status or ""
+    return states
+
+
+def notify(topic: str, title: str, message: str) -> None:
+    body = json.dumps({"topic": topic, "title": title, "message": message,
+                       "priority": 5, "tags": ["warning"]}).encode()
+    req = urllib.request.Request("https://ntfy.sh/", data=body, headers={
+        "Content-Type": "application/json", "User-Agent": "stundenplan-ical/1.0"})
+    with urllib.request.urlopen(req, timeout=20):
+        pass
+
+
+def announce_cancellations(events: list[dict], element_key: str, prev: dict[str, str] | None,
+                           topic: str) -> None:
+    if not topic or prev is None:
+        return
+    now = dt.datetime.now(ZoneInfo(TZID)).replace(tzinfo=None)
+    limit = now.date() + dt.timedelta(days=NOTIFY_DAYS_AHEAD)
+    new = [e for e in events
+           if e["cancelled"] and prev.get(event_uid(e, element_key)) != "CANCELLED"
+           and dt.datetime.combine(e["date"], e["end"]) > now and e["date"] <= limit]
+    for e in new[:5]:
+        what = e["summary"].removeprefix("Entfall: ")
+        when = f"{WEEKDAYS[e['date'].weekday()]} {e['date']:%d.%m.}, {e['start']:%H:%M}–{e['end']:%H:%M}"
+        details = "\n".join(x for x in (when, e["description"]) if x)
+        try:
+            notify(topic, f"Fällt aus: {what}", details)
+        except Exception as ex:
+            print(f"Push-Nachricht fehlgeschlagen: {ex}")
+    if len(new) > 5:
+        try:
+            notify(topic, f"Weitere {len(new) - 5} Stunden fallen aus", "Details im Kalender.")
+        except Exception as ex:
+            print(f"Push-Nachricht fehlgeschlagen: {ex}")
+    print(f"{len(new)} neue Ausfälle gemeldet.")
+
+
 def build_ics(events: list[dict], calname: str, element_key: str) -> str:
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = [
@@ -447,9 +570,7 @@ def build_ics(events: list[dict], calname: str, element_key: str) -> str:
         *VTIMEZONE,
     ]
     for e in events:
-        uid_src = f"{element_key}|{e['date']}|{e['start']}|{e['title']}|{e['location']}"
-        uid = hashlib.sha1(uid_src.encode()).hexdigest()[:20]
-        lines += ["BEGIN:VEVENT", f"UID:{uid}@stundenplan-ical", f"DTSTAMP:{now}"]
+        lines += ["BEGIN:VEVENT", f"UID:{event_uid(e, element_key)}", f"DTSTAMP:{now}"]
         if e.get("allday"):
             lines += [
                 f"DTSTART;VALUE=DATE:{e['date']:%Y%m%d}",
@@ -469,6 +590,9 @@ def build_ics(events: list[dict], calname: str, element_key: str) -> str:
             lines += ["STATUS:CANCELLED", "TRANSP:TRANSPARENT"]
         else:
             lines.append("STATUS:CONFIRMED")
+        for trigger in e.get("alarms") or []:
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{esc(e['summary'])}",
+                      f"TRIGGER:{trigger}", "END:VALARM"]
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
@@ -533,7 +657,7 @@ def main() -> None:
             print(f"Woche ab {ws:%d.%m.%Y} uebersprungen: {err}")
             failed += 1
 
-        if exams_output:
+        if env("WITH_EXAMS", "1") == "1":
             try:
                 exam_end = today + dt.timedelta(days=180)
                 try:
@@ -553,11 +677,23 @@ def main() -> None:
         sys.exit("Es konnte keine einzige Woche abgerufen werden. Die Schule hat den "
                  "Zugriff ueber die Schnittstelle vermutlich gesperrt.")
 
-    events = merge([to_event(p) for p in raw])
+    all_lessons = [to_event(p) for p in raw]
+    lessons = [e for e in all_lessons if not e["excluded"]]
+    hidden = len(all_lessons) - len(lessons)
+    lessons = merge(drop_exam_lessons(lessons, exams))
+    events = sorted(lessons + exams, key=lambda e: (e["date"], e["start"], e["summary"]))
+    key = f"{etype}-{eid}"
+
+    prev_url = env("PREVIOUS_FEED_URL", "")
+    topic = env("NTFY_TOPIC", "")
+    if topic and prev_url:
+        announce_cancellations(events, key, previous_states(prev_url), topic)
+
     os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
     with open(output, "w", encoding="utf-8", newline="") as f:
-        f.write(build_ics(events, calname, f"{etype}-{eid}"))
-    print(f"{len(events)} Termine geschrieben ({ok} Wochen abgerufen, {failed} uebersprungen).")
+        f.write(build_ics(events, calname, key))
+    print(f"{len(events)} Termine geschrieben ({ok} Wochen abgerufen, {failed} uebersprungen, "
+          f"{hidden} ausgeblendete Einzelstunden, {len(exams)} Arbeiten).")
 
     if exams_output:
         exams.sort(key=lambda e: (e["date"], e["start"]))
