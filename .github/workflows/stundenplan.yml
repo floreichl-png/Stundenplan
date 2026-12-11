@@ -5,6 +5,11 @@ on:
     # stuendlich von ca. 5 bis 20 Uhr deutscher Zeit (Angaben in UTC)
     - cron: "7 4-19 * * *"
   workflow_dispatch: # erlaubt den manuellen Start ueber "Run workflow"
+    inputs:
+      test_push:
+        description: "Test-Nachricht an ntfy senden"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,6 +45,7 @@ jobs:
           WEBUNTIS_KLASSE: ${{ vars.WEBUNTIS_KLASSE }}
           FEED_TOKEN: ${{ secrets.FEED_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_TEST: ${{ inputs.test_push }}
           PAGES_BASE: ${{ steps.pages.outputs.base_url }}
         run: |
           if [ ${#FEED_TOKEN} -lt 20 ]; then
