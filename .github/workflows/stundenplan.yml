@@ -2,8 +2,11 @@ name: Stundenplan aktualisieren
 
 on:
   schedule:
-    # stuendlich von ca. 5 bis 20 Uhr deutscher Zeit (Angaben in UTC)
-    - cron: "7 4-19 * * *"
+    # Zeiten in UTC, deutsche Zeit (Winter/Sommer) wird im Job "zeitfenster" geprueft:
+    # stuendlich 5-15 Uhr deutscher Zeit
+    - cron: "7 3-14 * * *"
+    # werktags alle 5 Minuten, genutzt wird davon 6:00-7:30 Uhr deutscher Zeit
+    - cron: "*/5 4-6 * * 1-5"
   workflow_dispatch: # erlaubt den manuellen Start ueber "Run workflow"
     inputs:
       test_push:
@@ -21,7 +24,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  zeitfenster:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          h=$(TZ=Europe/Berlin date +%H); m=$(TZ=Europe/Berlin date +%M)
+          t=$((10#$h * 60 + 10#$m))
+          run=false
+          if [ "$EVENT" != "schedule" ]; then
+            run=true
+          elif [ "$CRON" = "*/5 4-6 * * 1-5" ]; then
+            # 6:00-7:30 Uhr (mit etwas Puffer fuer verspaetete Starts)
+            if [ $t -ge 360 ] && [ $t -le 455 ]; then run=true; fi
+          else
+            # stuendlich 5-15 Uhr
+            if [ $((10#$h)) -ge 5 ] && [ $((10#$h)) -le 15 ]; then run=true; fi
+          fi
+          echo "Deutsche Zeit ${h}:${m}, Lauf: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   update:
+    needs: zeitfenster
+    if: needs.zeitfenster.outputs.run == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
