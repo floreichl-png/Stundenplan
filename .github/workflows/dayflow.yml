@@ -1,0 +1,114 @@
+name: DayFlow
+
+# Prüft und baut die Mac-App DayFlow (dashboard/). Braucht keine Secrets und nur Leserechte.
+on:
+  push:
+    paths:
+      - "dashboard/**"
+      - "untis_ical.py"
+      - ".github/workflows/dayflow.yml"
+  pull_request:
+    paths:
+      - "dashboard/**"
+      - "untis_ical.py"
+      - ".github/workflows/dayflow.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dayflow-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: JavaScript-Syntax
+        run: for f in dashboard/web/js/*.js dashboard/tools/*.cjs dashboard/tests/*.cjs; do node --check "$f"; done
+
+      - name: Kerntests (Kalender, Stundenplan, FoodFlow, Spielsystem, Sicherung)
+        run: node dashboard/tests/run.cjs
+
+      - name: Playwright und Chromium für die Oberflächentests
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Oberflächentests im Browser (Abhaken, Tastenkürzel, FoodFlow, Einführung, Feed, Sicherung)
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node dashboard/tests/ui.cjs
+
+      - name: Testkalender passen zum aktuellen untis_ical.py
+        run: |
+          python3 dashboard/tools/sample_feed.py
+          git diff --exit-code -I '^DTSTAMP:' -- dashboard/tests/fixtures || {
+            echo "::error::Das Kalenderformat von untis_ical.py hat sich geändert. Bitte 'python3 dashboard/tools/sample_feed.py' ausführen, Tests prüfen und die Testkalender einchecken."
+            exit 1
+          }
+
+  mac:
+    name: Mac-App bauen und Selbsttest
+    needs: tests
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Build-Nummer = Anzahl der Commits
+
+      - name: Werkzeuge
+        run: |
+          sw_vers
+          xcrun swiftc --version
+
+      - name: Universal-App bauen (Apple Silicon + Intel)
+        run: ARCHS="arm64 x86_64" bash dashboard/macos/build.sh
+
+      - name: Architekturen prüfen
+        run: lipo -archs dashboard/macos/build/DayFlow.app/Contents/MacOS/DayFlow | grep -q "x86_64 arm64\|arm64 x86_64"
+
+      - name: Selbsttest im echten WebKit
+        timeout-minutes: 3
+        run: dashboard/macos/build/DayFlow.app/Contents/MacOS/DayFlow --selftest "$RUNNER_TEMP/selbsttest"
+
+      - name: Oberflächentests mit WebKit (Safari-Engine, nur zur Information)
+        continue-on-error: true
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          BROWSER: webkit
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install webkit
+          node dashboard/tests/ui.cjs
+
+      - name: App für den Download packen
+        run: ditto -c -k --sequesterRsrc --keepParent dashboard/macos/build/DayFlow.app "$RUNNER_TEMP/DayFlow-macOS.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DayFlow-macOS
+          path: ${{ runner.temp }}/DayFlow-macOS.zip
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DayFlow-Selbsttest
+          path: ${{ runner.temp }}/selbsttest
+          if-no-files-found: ignore
+          retention-days: 14
