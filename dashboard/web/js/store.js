@@ -12,6 +12,7 @@ function defaults() {
   return {
     version: 1,
     onboarded: false,
+    foodDemo: false,
     profile: { name: '' },
     timetable: { url: '', examsUrl: '', demo: false },
     prefs: { game: true, menubar: true, remind: false, remindMin: 5, skin: 'original', mode: 'dark' },
@@ -29,6 +30,7 @@ function migrate(v) {
   const d = defaults();
   if (!isObj(v)) return d;
   d.onboarded = v.onboarded === true;
+  d.foodDemo = v.foodDemo === true;
   if (isObj(v.profile)) d.profile.name = str(v.profile.name, 40).trim();
   if (isObj(v.timetable)) {
     d.timetable.url = cleanUrl(v.timetable.url);

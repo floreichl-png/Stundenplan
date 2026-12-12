@@ -370,6 +370,86 @@ test('demo: Beispiel-Feed hat das Untis-Format', () => {
   eq(FF.migrate(JSON.parse(JSON.stringify(s))).onboarded, true);
 });
 
+test('store: Beispielplan-Kennzeichen bleibt erhalten', () => {
+  eq(store.defaults().foodDemo, false);
+  eq(store.migrate({ foodDemo: true }).foodDemo, true);
+  eq(store.migrate({ foodDemo: 'ja' }).foodDemo, false);
+});
+
+/* ---------------- Sicherung ---------------- */
+const backup = require(path.join(WEB, 'js', 'backup.js'));
+function realFood() { const s = demo.foodflow(FF, '2026-12-16'); return JSON.parse(JSON.stringify(s)); }
+test('backup: Gesamtsicherung enthält beide Teile', () => {
+  const df = store.defaults(); df.profile.name = 'Alex';
+  const b = backup.make(df, realFood(), new Date('2026-12-12T10:00:00Z'));
+  eq(b.app, 'DayFlow'); eq(b.format, 1); eq(b.exported, '2026-12-12T10:00:00.000Z');
+  eq(b.dayflow.profile.name, 'Alex'); eq(b.foodflow.version, 2);
+});
+test('backup: Gesamtsicherung wird geprüft und eingespielt', () => {
+  const df = store.defaults(); df.profile.name = 'Alex'; df.onboarded = true;
+  const text = JSON.stringify(backup.make(df, realFood(), new Date()));
+  const p = backup.parse(text, FF);
+  eq(p.ok, true); eq(p.kind, 'dayflow'); eq(p.dayflow.profile.name, 'Alex'); eq(p.foodflow.onboarded, true);
+  const st = memStorage({ 'foodflow-v2': '{"alt":true}' });
+  eq(backup.apply(st, p).ok, true);
+  eq(store.load(st).profile.name, 'Alex');
+  eq(JSON.parse(st.getItem('foodflow-v2')).onboarded, true, 'FoodFlow ersetzt');
+});
+test('backup: Gesamtsicherung ohne FoodFlow lässt FoodFlow unangetastet', () => {
+  const st = memStorage({ 'foodflow-v2': '{"bleibt":true}' });
+  const p = backup.parse(JSON.stringify(backup.make(store.defaults(), null, new Date())), FF);
+  eq(p.ok, true); eq(p.foodflow, null);
+  backup.apply(st, p);
+  eq(st.getItem('foodflow-v2'), '{"bleibt":true}');
+});
+test('backup: reine FoodFlow-Sicherung wird erkannt', () => {
+  const p = backup.parse(JSON.stringify(realFood()), FF);
+  eq(p.ok, true); eq(p.kind, 'foodflow'); eq(p.dayflow, null); eq(p.foodflow.version, 2);
+});
+test('backup: Unsinn wird mit verständlicher Meldung abgelehnt', () => {
+  const a = backup.parse('kein json', FF);
+  eq(a.ok, false); ok(/kein JSON/.test(a.message), a.message);
+  const b = backup.parse('{"hallo":1}', FF);
+  eq(b.ok, false); ok(/FoodFlow-Sicherung/.test(b.message), b.message);
+  const c = backup.parse(JSON.stringify({ app: 'DayFlow', format: 1, dayflow: {}, foodflow: { kaputt: true } }), FF);
+  eq(c.ok, false); ok(/FoodFlow/.test(c.message), c.message);
+});
+test('backup: leerer Speicher wird erkannt', () => {
+  eq(backup.isEmpty(memStorage()), true);
+  eq(backup.isEmpty(memStorage({ 'dayflow-v1': '{}' })), false);
+  eq(backup.isEmpty(memStorage({ 'foodflow-v2': '{}' })), false);
+});
+
+/* ---------------- Auf einen Blick (Menüleiste, Tageswahl, Erinnerungen) ---------------- */
+const glance = require(path.join(WEB, 'js', 'glance.js'));
+test('glance: Menüleiste zeigt laufende Stunde, Pause und den nächsten Schultag', () => {
+  eq(glance.menubar(T, at(2026, 12, 14, 8, 55)), 'Mathe · noch 20 min');
+  eq(glance.menubar(T, at(2026, 12, 14, 8, 0)), 'Mathe · bis 09:15');
+  eq(glance.menubar(T, at(2026, 12, 14, 9, 20)), '10:20 Deutsch · B07', 'Entfall wird übersprungen');
+  eq(glance.menubar(T, at(2026, 12, 14, 7, 0)), '07:45 Mathe · R204');
+  eq(glance.menubar(T, at(2026, 12, 14, 13, 0)), 'Di 07:45 Physik');
+  eq(glance.menubar(T, at(2026, 12, 18, 10, 0)), 'frei', 'nächster Schultag zu weit weg');
+  eq(glance.menubar(null, at(2026, 12, 14, 8, 0)), '');
+});
+test('glance: Karte zeigt heute, nach Schulschluss den nächsten Schultag', () => {
+  eq(glance.focusDay(T, at(2026, 12, 14, 10, 0)), { key: '2026-12-14', label: 'Heute' });
+  eq(glance.focusDay(T, at(2026, 12, 14, 13, 0)), { key: '2026-12-15', label: 'Morgen' });
+  eq(glance.focusDay(T, at(2026, 12, 12, 10, 0)), { key: '2026-12-14', label: 'Montag' });
+  eq(glance.focusDay(T, at(2026, 12, 18, 10, 0)), { key: '2027-06-14', label: 'Mo 14.06.' });
+  eq(glance.focusDay(null, at(2026, 12, 14, 10, 0)), { key: '2026-12-14', label: 'Heute' });
+});
+test('glance: Erinnerungen vor Schulbeginn, nach Pausen und bei Änderungen', () => {
+  const r = glance.reminders(T, at(2026, 12, 14, 6, 0), 5, 36);
+  eq(r.map(x => new Date(x.at).toTimeString().slice(0, 5) + ' ' + x.title), [
+    '07:40 Gleich: Mathe', '10:15 Gleich: Deutsch', '11:20 Gleich: 😡 Spanisch GRR 😡', '07:40 Gleich: Physik', '11:20 Gleich: Sport'
+  ]);
+  eq(r[0].body, '07:45 · R204 · Müller');
+  eq(r[1].body, '10:20 · B07 · Raumänderung: A12 → B07');
+  ok(r.every(x => /^dayflow-/.test(x.id)), 'eindeutige Kennung');
+  eq(glance.reminders(T, at(2026, 12, 14, 7, 42), 5, 3).map(x => x.title), ['Gleich: Deutsch'], 'Vergangenes entfällt');
+  eq(glance.reminders(null, at(2026, 12, 14, 6, 0), 5, 36), []);
+});
+
 /* ---------------- Ablauf ---------------- */
 let failed = 0;
 for (const t of tests) {
