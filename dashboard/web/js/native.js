@@ -56,7 +56,7 @@ root.DF.native = {
   has: !!handler, call, send, _reply, fetchText, open, saveFile,
   backup: text => (handler ? call('backup', { text }) : Promise.resolve(false)),
   restore: () => (handler ? call('restore') : Promise.resolve(null)),
-  status: (title, items) => send('status', { title, items }),
+  status: (title, items, visible = true) => send('status', { title, items, visible: !!visible }),
   schedule: list => send('schedule', { list }),
   theme: (mode, bg) => send('theme', { mode, bg }),
   revealBackups: () => send('revealBackups'),

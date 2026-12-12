@@ -450,6 +450,23 @@ test('glance: Erinnerungen vor Schulbeginn, nach Pausen und bei Änderungen', ()
   eq(glance.reminders(null, at(2026, 12, 14, 6, 0), 5, 36), []);
 });
 
+/* ---------------- Brücke zur Mac-App ---------------- */
+test('native: Menüleiste ein- und ausblenden wird an die Mac-App gemeldet', () => {
+  const sent = [];
+  globalThis.webkit = { messageHandlers: { native: { postMessage: m => sent.push(m) } } };
+  const modPath = path.join(WEB, 'js', 'native.js');
+  delete require.cache[require.resolve(modPath)];
+  try {
+    require(modPath);
+    const native = globalThis.DF.native;
+    ok(native.has, 'Brücke erkannt');
+    native.status('Mathe · noch 20 min', ['Heute:', '08:00 Mathe'], true);
+    native.status('', [], false);
+    eq(sent.map(m => [m.cmd, m.data.title, m.data.visible]), [['status', 'Mathe · noch 20 min', true], ['status', '', false]]);
+    eq(sent[0].data.items, ['Heute:', '08:00 Mathe']);
+  } finally { delete globalThis.webkit; delete require.cache[require.resolve(modPath)]; }
+});
+
 /* ---------------- Ablauf ---------------- */
 let failed = 0;
 for (const t of tests) {
