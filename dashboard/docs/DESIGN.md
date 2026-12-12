@@ -159,7 +159,8 @@ web/
   ad-hoc und kopiert nach `/Applications` (sonst `~/Applications`).
 - GitHub Actions (`.github/workflows/dayflow.yml`) führt bei jeder Änderung die Tests aus,
   baut eine Universal-App (Apple Silicon + Intel), startet den Selbsttest im echten WebKit
-  und stellt App (ZIP) und Bildschirmfotos als Artefakt bereit.
+  und stellt die App als einzelne ZIP-Datei (`DayFlow.zip`, ohne zweite Verpackung durch
+  GitHub) und die Bildschirmfotos des Selbsttests als Artefakte bereit.
 
 ## Annahmen (bitte prüfen)
 

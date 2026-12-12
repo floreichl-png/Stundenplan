@@ -102,15 +102,23 @@ jobs:
           node dashboard/tests/ui.cjs
 
       - name: App für den Download packen
-        run: ditto -c -k --sequesterRsrc --keepParent dashboard/macos/build/DayFlow.app "$RUNNER_TEMP/DayFlow-macOS.zip"
+        run: |
+          mkdir -p "$RUNNER_TEMP/download" "$RUNNER_TEMP/zipprobe"
+          ditto -c -k --sequesterRsrc --keepParent dashboard/macos/build/DayFlow.app "$RUNNER_TEMP/download/DayFlow.zip"
+          # Probe: so entpacken wie der Finder und prüfen, dass Signatur und beide Chip-Arten heil ankommen
+          ditto -x -k "$RUNNER_TEMP/download/DayFlow.zip" "$RUNNER_TEMP/zipprobe"
+          codesign --verify --deep --verbose=2 "$RUNNER_TEMP/zipprobe/DayFlow.app"
+          lipo -archs "$RUNNER_TEMP/zipprobe/DayFlow.app/Contents/MacOS/DayFlow"
 
-      - uses: actions/upload-artifact@v4
+      # archive: false lädt die ZIP so hoch, wie sie ist (Artefakt heißt dann „DayFlow.zip“).
+      # Ohne das packt GitHub sie in eine zweite ZIP, und man muss zweimal entpacken.
+      - uses: actions/upload-artifact@v7
         with:
-          name: DayFlow-macOS
-          path: ${{ runner.temp }}/DayFlow-macOS.zip
+          path: ${{ runner.temp }}/download/DayFlow.zip
+          archive: false
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: DayFlow-Selbsttest
