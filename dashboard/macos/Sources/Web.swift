@@ -28,7 +28,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsMagnification = false
         webView.setValue(false, forKey: "drawsBackground")
+        #if compiler(>=5.8) // isInspectable gibt es erst im macOS-13.3-SDK; ältere Werkzeuge überspringen es
         if #available(macOS 13.3, *) { webView.isInspectable = true }
+        #endif
     }
 
     func load(query: String) {
