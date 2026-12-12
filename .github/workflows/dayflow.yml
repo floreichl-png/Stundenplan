@@ -1,8 +1,10 @@
 name: DayFlow
 
 # Prüft und baut die Mac-App DayFlow (dashboard/). Braucht keine Secrets und nur Leserechte.
+# Pushes auf Arbeitszweige laufen über ihren Pull Request, damit jede Änderung nur einmal gebaut wird.
 on:
   push:
+    branches: [main]
     paths:
       - "dashboard/**"
       - "untis_ical.py"
@@ -64,7 +66,10 @@ jobs:
   mac:
     name: Mac-App bauen und Selbsttest
     needs: tests
-    runs-on: macos-15
+    # Intel-Mac: Die Apple-Silicon-Mac-Rechner von GitHub (macos-15/macos-26) waren wegen Kapazitätsengpässen
+    # nicht zu bekommen (Job nach 15 Minuten ohne Rechner abgebrochen). Gebaut wird trotzdem die Universal-App
+    # für Apple Silicon und Intel; der Selbsttest läuft hier mit dem Intel-Teil.
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
