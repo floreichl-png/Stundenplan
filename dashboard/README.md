@@ -48,8 +48,8 @@ Einmalig, etwa fünf Minuten. Du brauchst macOS 12 oder neuer.
    Das Skript baut die App, legt sie in **Programme** ab und startet sie.
 
 **Ohne Terminal:** Jede Änderung baut GitHub automatisch (Reiter *Actions* →
-„DayFlow“ → neuester Lauf → Artefakt **DayFlow-macOS**). Herunterladen und entpacken
-(liegt darin noch eine ZIP-Datei, auch diese), dann `DayFlow.app` in Programme ziehen. Beim ersten Start meldet macOS, dass der Entwickler nicht überprüft
+„DayFlow“ → neuester Lauf → Artefakt **DayFlow.zip**). Herunterladen und doppelklicken
+(Safari entpackt sie oft schon von selbst), dann `DayFlow.app` in Programme ziehen. Beim ersten Start meldet macOS, dass der Entwickler nicht überprüft
 werden kann, weil die App nicht bei Apple eingereicht ist: dann unter
 *Systemeinstellungen → Datenschutz & Sicherheit* auf **Dennoch öffnen** klicken
 (bei älteren macOS-Versionen: Rechtsklick auf die App → Öffnen).
