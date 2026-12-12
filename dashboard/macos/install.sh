@@ -3,7 +3,7 @@
 # Aufruf im Terminal:  bash dashboard/macos/install.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-./build.sh
+bash ./build.sh
 DEST="/Applications"
 if [ ! -w "$DEST" ]; then DEST="$HOME/Applications"; mkdir -p "$DEST"; fi
 if pgrep -xq DayFlow; then
