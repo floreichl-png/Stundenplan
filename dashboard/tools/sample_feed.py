@@ -15,6 +15,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
+sys.dont_write_bytecode = True  # keine __pycache__-Ordner im Repository
 import untis_ical as u  # noqa: E402
 
 OUT = os.path.join(ROOT, "dashboard", "tests", "fixtures")
