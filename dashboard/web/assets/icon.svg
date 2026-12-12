@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#cdb6e8"/>
+      <stop offset="1" stop-color="#e9f59e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.38" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+  <circle cx="512" cy="438" r="148" fill="#182414"/>
+  <path d="M262 650c83-68 167-68 250 0s167 68 250 0" stroke="#182414" stroke-width="56" fill="none" stroke-linecap="round"/>
+  <path d="M322 768c63-48 127-48 190 0s127 48 190 0" stroke="#182414" stroke-opacity=".38" stroke-width="38" fill="none" stroke-linecap="round"/>
+</svg>
