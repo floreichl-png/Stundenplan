@@ -1,6 +1,6 @@
 # DayFlow – Design
 
-Stand: 12.12.2026 · Status: umgesetzt in Version 1.0
+Stand: 12.12.2026 · Status: umgesetzt in Version 1.0 (Anleitung: [README](../README.md))
 
 ## Worum es geht
 
@@ -61,7 +61,7 @@ oder unruhig wirkt.
 DayFlow.app
 └─ Swift (AppKit)
    ├─ Fenster mit transparenter Titelleiste und Zieh-Leiste
-   ├─ WKWebView lädt dayflow://app/index.html (eigenes URL-Schema → fester Ursprung,
+   ├─ WKWebView lädt dayflow://localhost/index.html (eigenes URL-Schema → fester, sicherer Ursprung,
    │  LocalStorage bleibt erhalten, FoodFlow im iframe teilt denselben Speicher)
    ├─ Brücke "native": Feed laden (ohne CORS), Sicherung schreiben/lesen,
    │  Menüleisten-Text, Mitteilungen, Links im Browser öffnen
@@ -72,10 +72,13 @@ web/
 ├─ js/ics.js        Kalenderdatei lesen (ohne DOM, testbar)
 ├─ js/timetable.js  Stunden, Arbeiten, Jetzt/Danach, Woche, freie Tage (ohne DOM)
 ├─ js/game.js       XP, Level, Serie, Quests, Abzeichen (ohne DOM)
+├─ js/glance.js     Menüleisten-Text, Tageswahl, Erinnerungen (ohne DOM)
+├─ js/food.js       FoodFlow-Zustand lesen, Abhaken, Design (ohne DOM)
 ├─ js/store.js      eigener Zustand `dayflow-v1`
+├─ js/backup.js     Gesamtsicherung DayFlow + FoodFlow (ohne DOM)
 ├─ js/native.js     Brücke zur Swift-Hülle, im Browser mit Ersatzfunktionen
 ├─ js/demo.js       Beispieldaten (Feed und FoodFlow) für Ausprobieren und Tests
-├─ js/ui.js, js/app.js  Ansichten und Ablauf
+├─ js/ui.js, js/views-*.js, js/app.js  Bausteine, Ansichten und Ablauf
 └─ foodflow/        FoodFlow 9.7, Dateien unverändert übernommen
 ```
 
@@ -113,7 +116,8 @@ web/
 - XP werden aus den Daten berechnet, nicht aufaddiert: Wer ein Häkchen zurücknimmt,
   verliert genau diese Punkte wieder, doppelte Punkte gibt es nicht.
 - **Level** mit Sprint-Namen (Startblock, Antritt, Beschleunigung, Topspeed, Zielgerade,
-  Bestzeit, Rekord, Champion, Legende); Schwelle 100 · n · (n + 1) / 2 XP.
+  Bestzeit, Rekord, Champion, Weltklasse, Legende, danach Legende II, III …); Level n
+  beginnt bei 50 · n · (n − 1) XP, also 100, 300, 600, 1000 …
 - **Serie:** aufeinanderfolgende Tage mit erreichtem Tagesziel (alle geplanten
   Mahlzeiten abgehakt). Heute zählt mit, sobald erreicht; vorher gilt die Serie bis gestern.
 - **Tagesquests:** Mahlzeiten abhaken · Eiweißziel · je nach Lage „Für <Fach> lernen“
@@ -131,6 +135,15 @@ web/
 - Fortschritt als schmale Balken (Meter), keine Torten. Eine große Zahl je Ansicht.
 - Bewegungen sparsam; `prefers-reduced-motion` wird beachtet.
 
+### Mac-Funktionen
+- **Menüleiste:** laufende Stunde mit Restzeit („Mathe · noch 20 min“), sonst die nächste
+  Stunde („10:20 Deutsch · B07“) oder der nächste Schultag; das Menü listet den Tag.
+- **Erinnerungen** (Mitteilungszentrale, Vorlauf einstellbar, Standard 5 min): vor der ersten
+  Stunde des Tages, nach Pausen ab 15 Minuten und bei geänderten Stunden – nicht vor jeder
+  Stunde, damit es nicht nervt.
+- **Fenster:** transparente Titelleiste, Größe und Position bleiben erhalten; Schließen beendet
+  die App nicht (Menüleiste und Erinnerungen laufen weiter).
+
 ### Daten und Sicherheit
 - Zustand im LocalStorage des Web-Views: `foodflow-v2` (FoodFlow), `dayflow-v1`
   (Dashboard), `dayflow-cache` (letzter Feed).
@@ -144,8 +157,9 @@ web/
 ### Installation
 - `dashboard/macos/install.sh`: baut mit `swiftc` (Xcode Command Line Tools), signiert
   ad-hoc und kopiert nach `/Applications` (sonst `~/Applications`).
-- GitHub Actions baut bei jeder Änderung eine Universal-App (Apple Silicon + Intel),
-  führt die Tests und einen Selbsttest im echten WebKit aus.
+- GitHub Actions (`.github/workflows/dayflow.yml`) führt bei jeder Änderung die Tests aus,
+  baut eine Universal-App (Apple Silicon + Intel), startet den Selbsttest im echten WebKit
+  und stellt App (ZIP) und Bildschirmfotos als Artefakt bereit.
 
 ## Annahmen (bitte prüfen)
 

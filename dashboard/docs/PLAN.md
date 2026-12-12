@@ -5,7 +5,7 @@
 **Ziel:** Mac-App „DayFlow“, die den Untis-Stundenplan (Kalender-Feed) und FoodFlow 9.7 in
 einem übersichtlichen, leicht gamifizierten Dashboard vereint.
 
-**Architektur:** Swift/AppKit-Hülle mit WKWebView und eigenem URL-Schema `dayflow://app/`;
+**Architektur:** Swift/AppKit-Hülle mit WKWebView und eigenem URL-Schema `dayflow://localhost/`;
 Web-Oberfläche in reinem JavaScript ohne Build-Schritt; FoodFlow unverändert im iframe.
 
 **Technik:** Swift 5 (Command Line Tools), WebKit, Vanilla JS (UMD-Module wie FoodFlow),
@@ -63,7 +63,7 @@ Node für Tests, Playwright für Screenshots, GitHub Actions (macOS) für Build 
 
 ### 6 · Oberfläche – `index.html`, `css/app.css`, `js/ui.js`, `js/app.js`
 - Ansichten: Heute, Stundenplan, Ernährung (FoodFlow), Erfolge, Einstellungen, Einrichtung.
-- Tastenkürzel ⌘1–⌘5, ⌘R (Feed neu laden), ⌘, (Einstellungen).
+- Tastenkürzel ⌘1–⌘4, ⌘R (Feed neu laden), ⌘, (Einstellungen).
 - Prüfung mit Playwright in 1280×800 und 1024×700, dunkel und hell, keine Konsolenfehler.
 
 ### 7 · Mac-Hülle – `macos/Sources/*.swift`, `macos/build.sh`, `macos/install.sh`
@@ -72,9 +72,9 @@ Node für Tests, Playwright für Screenshots, GitHub Actions (macOS) für Build 
 - App-Symbol aus SVG (`tools/make_icon.cjs`), `AppIcon.icns` eingecheckt.
 
 ### 8 · CI – `.github/workflows/dayflow.yml`
-- Ubuntu: `node dashboard/tests/run.cjs`. macOS: Universal-Build, Selbsttest, ZIP als Artefakt;
-  bei Commit-Nachricht mit `[screenshots]` werden die Selbsttest-Bilder nach
-  `dashboard/docs/screenshots/` zurückgeschrieben.
+- Ubuntu: `node dashboard/tests/run.cjs` und Prüfung, dass die Testkalender zum aktuellen
+  `untis_ical.py` passen. macOS: Universal-Build, Selbsttest, ZIP und Bildschirmfotos als
+  Artefakt (kein Zurückschreiben ins Repository, der Workflow braucht nur Leserechte).
 
 ### 9 · Doku und Übergabe
 - `dashboard/README.md` (Installation, Einrichtung, Bedienung, Daten), Pull Request,

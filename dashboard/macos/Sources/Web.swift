@@ -136,7 +136,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         if let window = webView.window {
             alert.beginSheetModal(for: window) { _ in completionHandler() }
         } else {
-            alert.runModal()
+            _ = alert.runModal()
             completionHandler()
         }
     }
