@@ -1,0 +1,51 @@
+name: Morgentakt
+
+# GitHub laesst eng getaktete Zeitplaene oft aus. Deshalb laeuft hier werktags EIN Job
+# bis 7:30 Uhr deutscher Zeit durch und startet ab 6:00 Uhr alle 5 Minuten den Ablauf
+# "Stundenplan aktualisieren". Die mehreren Startzeiten sind Reserve, falls GitHub
+# einen Start auslaesst; laeuft schon ein Morgentakt, beendet sich der neue sofort.
+on:
+  schedule:
+    - cron: "13,33,53 2-5 * * 1-5" # UTC, deckt Sommer- und Winterzeit ab
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  takt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Alle 5 Minuten aktualisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TZ: Europe/Berlin
+        run: |
+          now=$(date +%s)
+          start=$(date -d "today 06:00" +%s)
+          ende=$(date -d "today 07:30" +%s)
+          if [ "$now" -gt "$ende" ]; then
+            echo "Nach 7:30 Uhr, nichts zu tun."
+            exit 0
+          fi
+          if ! aktiv=$(gh run list --workflow morgentakt.yml --status in_progress \
+                --json databaseId --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID)] | length"); then
+            aktiv=0
+          fi
+          if [ "$aktiv" -gt 0 ]; then
+            echo "Es laeuft schon ein Morgentakt."
+            exit 0
+          fi
+          for ((t = start; t <= ende; t += 300)); do
+            now=$(date +%s)
+            # verpasste Zeitpunkte ueberspringen
+            if [ $((t + 300)) -le "$now" ]; then continue; fi
+            if [ "$t" -gt "$now" ]; then sleep $((t - now)); fi
+            if gh workflow run stundenplan.yml --ref main; then
+              echo "$(date +%H:%M) Abruf gestartet"
+            else
+              echo "::warning::$(date +%H:%M) Abruf konnte nicht gestartet werden"
+            fi
+          done

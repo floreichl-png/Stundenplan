@@ -3,10 +3,9 @@ name: Stundenplan aktualisieren
 on:
   schedule:
     # Zeiten in UTC, deutsche Zeit (Winter/Sommer) wird im Job "zeitfenster" geprueft:
-    # stuendlich 5-15 Uhr deutscher Zeit
+    # stuendlich 5-15 Uhr deutscher Zeit. Werktags 6:00-7:30 Uhr startet zusaetzlich
+    # morgentakt.yml diesen Ablauf alle 5 Minuten.
     - cron: "7 3-14 * * *"
-    # werktags alle 5 Minuten, genutzt wird davon 6:00-7:30 Uhr deutscher Zeit
-    - cron: "*/5 4-6 * * 1-5"
   workflow_dispatch: # erlaubt den manuellen Start ueber "Run workflow"
     inputs:
       test_push:
@@ -32,16 +31,11 @@ jobs:
       - id: check
         env:
           EVENT: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
         run: |
           h=$(TZ=Europe/Berlin date +%H); m=$(TZ=Europe/Berlin date +%M)
-          t=$((10#$h * 60 + 10#$m))
           run=false
           if [ "$EVENT" != "schedule" ]; then
             run=true
-          elif [ "$CRON" = "*/5 4-6 * * 1-5" ]; then
-            # 6:00-7:30 Uhr (mit etwas Puffer fuer verspaetete Starts)
-            if [ $t -ge 360 ] && [ $t -le 455 ]; then run=true; fi
           else
             # stuendlich 5-15 Uhr
             if [ $((10#$h)) -ge 5 ] && [ $((10#$h)) -le 15 ]; then run=true; fi
@@ -66,8 +60,17 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v5
 
+      # Merkt sich gemeldete Stoerungen und Ausfaelle zwischen den Laeufen
+      - uses: actions/cache/restore@v4
+        with:
+          path: merkdatei
+          key: merkdatei-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: merkdatei-
+
       - name: Stundenplan von WebUntis abrufen
+        id: abruf
         env:
+          STATE_FILE: merkdatei/stand.json
           WEBUNTIS_SERVER: ${{ vars.WEBUNTIS_SERVER || 'gds2.webuntis.com' }}
           WEBUNTIS_SCHOOL: ${{ secrets.WEBUNTIS_SCHOOL }}
           WEBUNTIS_USER: ${{ secrets.WEBUNTIS_USER }}
@@ -87,13 +90,23 @@ jobs:
           PREVIOUS_FEED_URL="${PAGES_BASE}/${FEED_TOKEN}.ics" \
           python untis_ical.py
 
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('merkdatei/stand.json') != ''
+        continue-on-error: true
+        with:
+          path: merkdatei
+          key: merkdatei-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Bei einer Stoerung bleibt der zuletzt veroeffentlichte Kalender stehen
       - uses: actions/upload-pages-artifact@v3
+        if: steps.abruf.outputs.updated == 'true'
         with:
           path: public
 
       # GitHub findet das eben hochgeladene Paket gelegentlich nicht sofort
       # ("No artifacts named github-pages"). Dann kurz warten und erneut versuchen.
       - id: deploy
+        if: steps.abruf.outputs.updated == 'true'
         uses: actions/deploy-pages@v4
         continue-on-error: true
 
