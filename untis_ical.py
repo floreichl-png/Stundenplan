@@ -13,6 +13,7 @@ Einstellungen ueber Umgebungsvariablen:
   WEBUNTIS_PASSWORD  Passwort
   OUTPUT             Zieldatei (Standard: public/stundenplan.ics)
 Optional:
+  STATE_FILE         Merkdatei (JSON) fuer Stoerungen und bereits gemeldete Ausfaelle
   WEBUNTIS_KLASSE    Klassenname, falls statt des persoenlichen Plans der
                      Klassenplan gewuenscht ist (z. B. bei Eltern-Zugaengen)
   WEEKS_BACK         Wochen rueckwaerts (Standard 1)
@@ -24,10 +25,14 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+import html
+import http.client
 import http.cookiejar
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,6 +56,8 @@ EXCLUDE = [
 ]
 EXAM_PREFIX = "📝 Arbeit"          # so erscheinen Arbeiten im Kalender
 EXAM_ALARMS = ["-P2D"]            # Erinnerung 2 Tage vor jeder Arbeit
+RETRY_PAUSES = (10, 30)           # Sekunden Pause vor dem 2. und 3. Versuch je Abruf
+STATUS_PAGE = "https://status.untis.com/"
 NOTIFY_DAYS_AHEAD = 14            # Push bei Ausfall nur fuer die naechsten 14 Tage
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -97,6 +104,29 @@ class UntisError(Exception):
         self.code = code
 
 
+class Outage(Exception):
+    """Abruf nicht moeglich. title/reason gehen als Nachricht an den Nutzer."""
+    def __init__(self, title: str, reason: str, detail: str = "", server: bool = False):
+        super().__init__(detail or reason)
+        self.title, self.reason, self.detail, self.server = title, reason, detail, server
+
+
+def describe_network_error(e: Exception) -> str:
+    if isinstance(e, urllib.error.HTTPError):
+        return f"Der Server antwortet mit Fehler {e.code}."
+    cause = getattr(e, "reason", None) or e
+    text = f"{type(cause).__name__} {cause}".lower()
+    if "timed out" in text or "timeout" in text:
+        return "Der Server antwortet nicht (Zeitüberschreitung)."
+    if "name or service" in text or "name resolution" in text or "getaddrinfo" in text:
+        return "Die Serveradresse wurde nicht gefunden."
+    if "reset" in text or "eof" in text or "disconnected" in text or "refused" in text:
+        return "Der Server trennt die Verbindung sofort (überlastet oder Zugriff gesperrt)."
+    if isinstance(e, ValueError):
+        return "Der Server schickt eine unlesbare Antwort."
+    return "Die Verbindung zum Server klappt nicht."
+
+
 class Untis:
     def __init__(self, server: str, school: str):
         self.base = f"https://{server}/WebUntis"
@@ -107,8 +137,32 @@ class Untis:
             0, "schoolname", '"_' + base64.b64encode(school.encode()).decode() + '"', None, False,
             server, False, False, "/", True, True, None, False, None, None, {}))
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        self.outage: Outage | None = None
 
-    def call(self, method: str, params=None):
+    def fetch(self, req: urllib.request.Request, parse, retry: bool = True):
+        """Abruf mit Wiederholung. Netz- und Serverfehler enden als Outage."""
+        if self.outage:
+            raise self.outage
+        pauses = RETRY_PAUSES if retry else ()
+        for attempt in range(len(pauses) + 1):
+            try:
+                with self.opener.open(req, timeout=30) as resp:
+                    return parse(resp)
+            except urllib.error.HTTPError as e:
+                if e.code != 429 and e.code < 500:
+                    raise
+                err: Exception = e
+            except (OSError, http.client.HTTPException, ValueError) as e:
+                err = e
+            if attempt < len(pauses):
+                print(f"Versuch {attempt + 1} gescheitert ({err}), neuer Versuch in {pauses[attempt]} s.")
+                time.sleep(pauses[attempt])
+        outage = Outage("WebUntis nicht erreichbar", describe_network_error(err), str(err), server=True)
+        if retry:
+            self.outage = outage
+        raise outage
+
+    def call(self, method: str, params=None, retry: bool = True):
         body = json.dumps({
             "id": "1",
             "method": method,
@@ -119,8 +173,11 @@ class Untis:
             "Content-Type": "application/json",
             "User-Agent": "stundenplan-ical/1.0",
         })
-        with self.opener.open(req, timeout=30) as resp:
-            data = json.load(resp)
+        try:
+            data = self.fetch(req, json.load, retry)
+        except urllib.error.HTTPError as e:
+            raise Outage("WebUntis verweigert den Zugriff",
+                         f"Der Server lehnt den Abruf ab (Fehler {e.code}).", str(e), server=True) from e
         if data.get("error"):
             err = data["error"]
             raise UntisError(method, err.get("code"), err.get("message", "unbekannter Fehler"))
@@ -130,8 +187,7 @@ class Untis:
         """Sitzungsgebundener Schluessel, den neuere WebUntis-Versionen fuer /api verlangen."""
         req = urllib.request.Request(self.base + "/api/token/new",
                                      headers={"User-Agent": "stundenplan-ical/1.0"})
-        with self.opener.open(req, timeout=30) as resp:
-            return resp.read().decode().strip().strip('"')
+        return self.fetch(req, lambda resp: resp.read().decode().strip().strip('"'))
 
     def get_json(self, path: str, params: dict, token: str = ""):
         url = self.base + path + "?" + urllib.parse.urlencode(params)
@@ -139,15 +195,14 @@ class Untis:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         req = urllib.request.Request(url, headers=headers)
-        with self.opener.open(req, timeout=30) as resp:
-            return json.load(resp)
+        return self.fetch(req, json.load)
 
     def login(self, user: str, password: str) -> dict:
         return self.call("authenticate", {"user": user, "password": password, "client": "stundenplan-ical"})
 
     def logout(self) -> None:
         try:
-            self.call("logout")
+            self.call("logout", retry=False)
         except Exception:
             pass
 
@@ -523,9 +578,9 @@ def previous_states(url: str) -> dict[str, str] | None:
     return states
 
 
-def notify(topic: str, title: str, message: str) -> None:
+def notify(topic: str, title: str, message: str, priority: int = 5, tag: str = "warning") -> None:
     body = json.dumps({"topic": topic, "title": title, "message": message,
-                       "priority": 5, "tags": ["warning"]}).encode()
+                       "priority": priority, "tags": [tag]}).encode()
     req = urllib.request.Request("https://ntfy.sh/", data=body, headers={
         "Content-Type": "application/json", "User-Agent": "stundenplan-ical/1.0"})
     with urllib.request.urlopen(req, timeout=20):
@@ -533,13 +588,21 @@ def notify(topic: str, title: str, message: str) -> None:
 
 
 def announce_cancellations(events: list[dict], element_key: str, prev: dict[str, str] | None,
-                           topic: str) -> None:
+                           topic: str, state: dict) -> None:
     if not topic or prev is None:
         return
+    # Bereits gemeldete Ausfaelle merken: Im 5-Minuten-Takt kann der veroeffentlichte
+    # Kalender noch der vorherige sein, dann kaeme dieselbe Nachricht doppelt.
+    sent: dict[str, str] = state.setdefault("ausfaelle", {})
+    cancelled = {event_uid(e, element_key) for e in events if e["cancelled"]}
+    today = dt.date.today().isoformat()
+    for uid in [u for u, day in sent.items() if u not in cancelled or day < today]:
+        del sent[uid]
     now = dt.datetime.now(ZoneInfo(TZID)).replace(tzinfo=None)
     limit = now.date() + dt.timedelta(days=NOTIFY_DAYS_AHEAD)
     new = [e for e in events
            if e["cancelled"] and prev.get(event_uid(e, element_key)) != "CANCELLED"
+           and event_uid(e, element_key) not in sent
            and dt.datetime.combine(e["date"], e["end"]) > now and e["date"] <= limit]
     for e in new[:5]:
         what = e["summary"].removeprefix("Entfall: ")
@@ -547,14 +610,97 @@ def announce_cancellations(events: list[dict], element_key: str, prev: dict[str,
         details = "\n".join(x for x in (when, e["description"]) if x)
         try:
             notify(topic, f"Fällt aus: {what}", details)
+            sent[event_uid(e, element_key)] = e["date"].isoformat()
         except Exception as ex:
             print(f"Push-Nachricht fehlgeschlagen: {ex}")
     if len(new) > 5:
         try:
             notify(topic, f"Weitere {len(new) - 5} Stunden fallen aus", "Details im Kalender.")
+            sent.update({event_uid(e, element_key): e["date"].isoformat() for e in new[5:]})
         except Exception as ex:
             print(f"Push-Nachricht fehlgeschlagen: {ex}")
     print(f"{len(new)} neue Ausfälle gemeldet.")
+
+
+# ------------------------------------------------------ Stoerungen melden ---
+
+def load_state(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(path: str, state: dict) -> None:
+    if not path:
+        return
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, sort_keys=True)
+
+
+def parse_status_page(page: str) -> str:
+    """Aktuelle Meldung der Untis-Statusseite als 'Titel: Text', sonst leer."""
+    m = re.search(r"<h4[^>]*>([^<]*)</h4>\s*<div[^>]*psp-announcement-body[^>]*>(.*?)</div>", page, re.S)
+    if not m:
+        return ""
+    def clean(t: str) -> str:
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", t)).split())
+    title, body = clean(m.group(1)), clean(m.group(2)).split(" -- ")[0]  # danach folgt Englisch
+    return f"{title}: {body}"[:400]
+
+
+def untis_announcement() -> str:
+    try:
+        req = urllib.request.Request(STATUS_PAGE, headers={"User-Agent": "stundenplan-ical/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return parse_status_page(resp.read().decode("utf-8", "replace"))
+    except Exception as e:
+        print(f"Statusseite nicht lesbar: {e}")
+        return ""
+
+
+def report_outage(o: Outage, state: dict, topic: str) -> bool:
+    """Eine Nachricht je Stoerung, bei laengerer Dauer eine pro Tag. True = Nutzer weiss Bescheid."""
+    now = dt.datetime.now(ZoneInfo(TZID))
+    print(f"::warning::{o.title}: {o.reason} {o.detail}".replace("\n", " "))
+    st = state.get("stoerung")
+    if st and st.get("titel") == o.title and st.get("gemeldet") == now.date().isoformat():
+        print("Stoerung wurde heute schon gemeldet.")
+        return True
+    if not topic:
+        return False
+    if now.hour < 6 or now.weekday() >= 5:
+        print("Nachts und am Wochenende keine Stoerungsmeldung.")
+        return True
+    lines = [f"Grund: {o.reason}"]
+    official = untis_announcement() if o.server else ""
+    if official:
+        lines.append(f"Untis meldet: {official}")
+    lines.append("Dein Kalender ist nicht aktuell, neue Ausfälle fehlen. Schau in die Untis-App.")
+    if state.get("letzter_erfolg"):
+        lines.append(f"Letzter Abruf: {state['letzter_erfolg']} Uhr")
+    try:
+        notify(topic, o.title, "\n".join(lines), 4)
+    except Exception as ex:
+        print(f"Push-Nachricht fehlgeschlagen: {ex}")
+        return False
+    state["stoerung"] = {"titel": o.title, "gemeldet": now.date().isoformat()}
+    print("Stoerung per ntfy gemeldet.")
+    return True
+
+
+def report_recovery(state: dict, topic: str) -> None:
+    if state.get("stoerung") and topic:
+        try:
+            notify(topic, "WebUntis läuft wieder", "Dein Stundenplan wird wieder aktualisiert.",
+                   3, "white_check_mark")
+        except Exception as ex:
+            print(f"Push-Nachricht fehlgeschlagen: {ex}")
+    state.pop("stoerung", None)
+    state["letzter_erfolg"] = dt.datetime.now(ZoneInfo(TZID)).strftime("%d.%m. %H:%M")
 
 
 def build_ics(events: list[dict], calname: str, element_key: str) -> str:
@@ -609,7 +755,31 @@ def env(name: str, default: str | None = None, required: bool = False) -> str:
     return v or ""
 
 
+def set_updated(value: bool) -> None:
+    """Teilt dem GitHub-Ablauf mit, ob es einen neuen Kalender zum Veroeffentlichen gibt."""
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"updated={'true' if value else 'false'}\n")
+
+
 def main() -> None:
+    path, topic = env("STATE_FILE", ""), env("NTFY_TOPIC", "")
+    state = load_state(path) if path else {}
+    try:
+        update(state)
+    except Outage as o:
+        set_updated(False)
+        informed = report_outage(o, state, topic)
+        save_state(path, state)
+        if not informed:  # ohne ntfy-Nachricht soll wenigstens die GitHub-Mail kommen
+            sys.exit(f"{o.title}: {o.reason} {o.detail}")
+        return
+    report_recovery(state, topic)
+    save_state(path, state)
+    set_updated(True)
+
+
+def update(state: dict) -> None:
     server = env("WEBUNTIS_SERVER", "gds2.webuntis.com")
     school = env("WEBUNTIS_SCHOOL", required=True)
     user = env("WEBUNTIS_USER", required=True)
@@ -623,12 +793,12 @@ def main() -> None:
     try:
         auth = untis.login(user, password)
     except UntisError as e:
-        sys.exit(f"Anmeldung fehlgeschlagen: {e}\n"
-                 "Pruefe Schulname, Benutzername und Passwort. Bei Code -8504 sind "
-                 "die Zugangsdaten falsch, bei anderen Codes ist die Schnittstelle "
-                 "eventuell von der Schule gesperrt.")
-    except urllib.error.URLError as e:
-        sys.exit(f"WebUntis-Server nicht erreichbar: {e}")
+        reason = {
+            -8504: "Benutzername oder Passwort stimmt nicht. Hast du dein Passwort geändert? "
+                   "Dann passe bei GitHub das Secret WEBUNTIS_PASSWORD an.",
+            -8500: "Der Schulname stimmt nicht (Secret WEBUNTIS_SCHOOL).",
+        }.get(e.code, "WebUntis lehnt die Anmeldung ab, eventuell hat die Schule den Zugriff gesperrt.")
+        raise Outage("WebUntis-Anmeldung klappt nicht", reason, str(e)) from e
 
     exams_output = env("OUTPUT_EXAMS", "")
     exams: list[dict] = []
@@ -671,13 +841,16 @@ def main() -> None:
                 exams, source = fetch_exams(untis, etype, eid, first, exam_end)
                 print(f"{len(exams)} Arbeiten gefunden (Quelle: {source}).")
             except Exception as e:
+                if untis.outage:  # sonst wuerde ein leerer Arbeiten-Kalender veroeffentlicht
+                    raise untis.outage from e
                 print(f"Arbeiten konnten nicht abgerufen werden: {e}")
     finally:
         untis.logout()
 
     if ok == 0:
-        sys.exit("Es konnte keine einzige Woche abgerufen werden. Die Schule hat den "
-                 "Zugriff ueber die Schnittstelle vermutlich gesperrt.")
+        raise Outage("Stundenplan nicht abrufbar",
+                     "Die Anmeldung klappt, aber WebUntis gibt keinen Stundenplan heraus. "
+                     "Vermutlich hat die Schule den Zugriff gesperrt.")
 
     all_lessons = [to_event(p) for p in raw]
     for _, new in RENAME:
@@ -703,7 +876,7 @@ def main() -> None:
     elif env("NTFY_TEST", "") == "true":
         print("Test-Nachricht nicht moeglich: Secret NTFY_TOPIC fehlt.")
     if topic and prev_url:
-        announce_cancellations(events, key, previous_states(prev_url), topic)
+        announce_cancellations(events, key, previous_states(prev_url), topic, state)
 
     os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
     with open(output, "w", encoding="utf-8", newline="") as f:
