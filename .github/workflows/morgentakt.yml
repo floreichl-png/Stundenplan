@@ -27,7 +27,12 @@ jobs:
           start=$(date -d "today 06:00" +%s)
           ende=$(date -d "today 07:30" +%s)
           if [ "$now" -gt "$ende" ]; then
-            echo "Nach 7:30 Uhr, nichts zu tun."
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "Von Hand gestartet: ein einzelner Abruf."
+              gh workflow run stundenplan.yml --ref main
+            else
+              echo "Nach 7:30 Uhr, nichts zu tun."
+            fi
             exit 0
           fi
           if ! aktiv=$(gh run list --workflow morgentakt.yml --status in_progress \
