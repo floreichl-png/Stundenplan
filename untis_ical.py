@@ -31,6 +31,7 @@ import http.cookiejar
 import json
 import os
 import re
+import signal
 import sys
 import time
 import urllib.error
@@ -57,6 +58,7 @@ EXCLUDE = [
 EXAM_PREFIX = "📝 Arbeit"          # so erscheinen Arbeiten im Kalender
 EXAM_ALARMS = ["-P2D"]            # Erinnerung 2 Tage vor jeder Arbeit
 RETRY_PAUSES = (10, 30)           # Sekunden Pause vor dem 2. und 3. Versuch je Abruf
+TIME_LIMIT = 240                  # Sekunden fuer den ganzen Abruf, morgens startet alle 5 Minuten ein neuer
 STATUS_PAGE = "https://status.untis.com/"
 NOTIFY_DAYS_AHEAD = 14            # Push bei Ausfall nur fuer die naechsten 14 Tage
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -139,6 +141,15 @@ class Untis:
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
         self.outage: Outage | None = None
 
+    def start_time_limit(self) -> None:
+        """Bricht einen haengenden Abruf ab, damit er die folgenden nicht blockiert."""
+        def expired(signum, frame):
+            self.outage = Outage("WebUntis nicht erreichbar", "WebUntis antwortet extrem langsam.",
+                                 f"Abbruch nach {TIME_LIMIT} s", server=True)
+            raise self.outage
+        signal.signal(signal.SIGALRM, expired)
+        signal.alarm(TIME_LIMIT)
+
     def fetch(self, req: urllib.request.Request, parse, retry: bool = True):
         """Abruf mit Wiederholung. Netz- und Serverfehler enden als Outage."""
         if self.outage:
@@ -202,7 +213,7 @@ class Untis:
 
     def logout(self) -> None:
         try:
-            self.call("logout", retry=False)
+            self.call("logout", retry=False)  # nach einer Stoerung sofort uebersprungen
         except Exception:
             pass
 
@@ -790,6 +801,7 @@ def update(state: dict) -> None:
     calname = env("CALENDAR_NAME", "Stundenplan")
 
     untis = Untis(server, school)
+    untis.start_time_limit()
     try:
         auth = untis.login(user, password)
     except UntisError as e:
@@ -845,7 +857,10 @@ def update(state: dict) -> None:
                     raise untis.outage from e
                 print(f"Arbeiten konnten nicht abgerufen werden: {e}")
     finally:
+        signal.alarm(0)
         untis.logout()
+    if untis.outage:  # Zeitlimit kann auch in einem abgefangenen Teilschritt zuschlagen
+        raise untis.outage
 
     if ok == 0:
         raise Outage("Stundenplan nicht abrufbar",
