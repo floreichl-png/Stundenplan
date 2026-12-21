@@ -47,6 +47,7 @@ jobs:
     needs: zeitfenster
     if: needs.zeitfenster.outputs.run == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -70,6 +71,7 @@ jobs:
       - name: Stundenplan von WebUntis abrufen
         id: abruf
         env:
+          PYTHONUNBUFFERED: "1"
           STATE_FILE: merkdatei/stand.json
           WEBUNTIS_SERVER: ${{ vars.WEBUNTIS_SERVER || 'gds2.webuntis.com' }}
           WEBUNTIS_SCHOOL: ${{ secrets.WEBUNTIS_SCHOOL }}
