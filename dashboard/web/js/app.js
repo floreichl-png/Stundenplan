@@ -677,7 +677,7 @@ DF.app = {
     else if (name === 'settings') { closeModal(); go('settings'); }
   },
   flushBackup: () => (DEMO_PARAM ? null : backupText()),
-  snapshot: () => ({ view: S.view, xp: S.g && S.g.xp, level: S.g && S.g.level.level, feed: S.feed.status, lessons: S.T ? S.T.lessons.length : 0, food: !!S.food, holo: DF.bodyView.status(), errors: errors.slice() }),
+  snapshot: () => ({ view: S.view, xp: S.g && S.g.xp, level: S.g && S.g.level.level, feed: S.feed.status, lessons: S.T ? S.T.lessons.length : 0, food: !!S.food, holo: DF.bodyView.status(), holoTries: DF.bodyView.tries, errors: errors.slice() }),
   _state: S
 };
 

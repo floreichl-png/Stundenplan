@@ -427,6 +427,17 @@ test('Körper: ohne Grafikkarte bleiben Liste und Texte nutzbar, erneuter Versuc
   await done(page);
 });
 
+test('Körper: verlorene Grafik baut sich von selbst wieder auf', async () => {
+  const page = await open(`?demo=1&now=${NOW}`);
+  await page.keyboard.press('Meta+4');
+  await page.waitForFunction(() => DF.bodyView.status() === 'bereit', null, { timeout: 30000 });
+  const lost = await page.evaluate(() => { const c = document.querySelector('canvas.holo'); window._old = c; c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); return true; });
+  ok(lost);
+  await page.waitForFunction(() => DF.bodyView.status() === 'bereit' && document.querySelector('canvas.holo') !== window._old, null, { timeout: 30000 });
+  page.errors = page.errors.filter(e => !/context lost/i.test(e));
+  await done(page);
+});
+
 /* ---------------- Ablauf ---------------- */
 (async () => {
   const server = await serve();

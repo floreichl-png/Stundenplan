@@ -11,18 +11,37 @@ const put = (el, html) => { if (el && el._html !== html) { el.innerHTML = html; 
 const today = () => c.df.body.log[c.today] || {};
 
 /* ---------- Hologramm ---------- */
+/* Direkt nach dem Start ist die Grafik in WebKit manchmal noch nicht bereit oder geht kurz verloren.
+   Dann mit neuer Leinwand erneut versuchen, erst danach den Hinweis zeigen. */
+const RETRY = [400, 1200, 3000, 6000];
+let tries = 0, timer = 0, spot = null, okAt = 0;
+function renew() { clearTimeout(timer); timer = 0; if (holo) holo.destroy(); if (canvas) canvas.remove(); holo = canvas = null; failed = ''; if (spot && spot[0].isConnected) place(spot[0], spot[1]); }
+function trouble(msg) {
+  if (timer) return;
+  if (okAt && Date.now() - okAt > 60000) tries = 0; // lief länger stabil
+  okAt = 0;
+  if (tries < RETRY.length) timer = setTimeout(renew, RETRY[tries++]);
+  else { failed = msg; mark(); }
+}
+function changed() {
+  mark();
+  if (!holo.ready) { trouble('Grafik ging verloren'); return; }
+  clearTimeout(timer); timer = 0; failed = ''; okAt = Date.now();
+  if (!holo.mini) push(); look(0);
+}
 function ensure() {
   if (canvas) return;
   canvas = document.createElement('canvas'); canvas.className = 'holo'; canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Drehbares 3D-Modell des Körpers. Alle Muskelgruppen stehen auch in der Liste.');
-  try { holo = DF.body3d.create(canvas, { onPick: pick, onHover: hover, onFrame: leader, onSpin: () => tools(), onState: () => { mark(); if (holo.ready) { if (!holo.mini) push(); look(0); } } }); } catch (e) { holo = null; failed = String(e.message || e); }
-  if (!holo) { failed = failed || 'WebGL 2 ist nicht verfügbar'; return; }
+  try { holo = DF.body3d.create(canvas, { onPick: pick, onHover: hover, onFrame: leader, onSpin: () => tools(), onState: changed }); } catch (e) { holo = null; }
+  if (!holo) { trouble('WebGL 2 ist nicht verfügbar'); return; }
   const mine = holo;
-  mine.promise.then(() => { if (holo !== mine) return; mark(); look(0); document.body.classList.add('holo-ready'); }).catch(e => { if (holo !== mine) return; failed = String((e && e.message) || e); mark(); });
+  mine.promise.then(() => { if (holo !== mine) return; clearTimeout(timer); timer = 0; okAt = Date.now(); mark(); look(0); document.body.classList.add('holo-ready'); }).catch(e => { if (holo === mine) trouble(String((e && e.message) || e)); });
 }
 function mark() { document.querySelectorAll('[data-holo-state]').forEach(el => { el.hidden = !!(holo && holo.ready); put(el, failed ? '<div><p>Das Hologramm kann gerade nicht angezeigt werden. Alle Texte findest du über die Liste.</p><button type="button" class="btn ghost small" data-action="body-retry">Erneut versuchen</button></div>' : 'Hologramm wird aufgebaut …'); }); }
 /** Leinwand dorthin hängen, wo sie gebraucht wird. */
 function place(slot, mini) {
+  spot = [slot, mini];
   ensure();
   if (canvas.parentElement !== slot) { slot.prepend(canvas); if (!slot.querySelector('[data-holo-state]')) { const s = document.createElement('div'); s.className = 'holo-state'; s.dataset.holoState = ''; slot.append(s); } }
   mark();
@@ -157,7 +176,7 @@ function back() {
 /** Von außen öffnen (Kachel, Regeneration). */
 function open(group, tab) { if (group) { S.group = group; S.part = ''; S.side = ''; S.pain = 0; S.tab = tab || 'info'; } if (holo) holo._placed = false; api.go(); look(0); }
 const ACTIONS = {
-  'body-retry': () => { if (holo) holo.destroy(); if (canvas) canvas.remove(); holo = canvas = null; failed = ''; api.render(); },
+  'body-retry': () => { tries = 0; renew(); },
   'body-open': el => open(el.dataset.group, today()[el.dataset.group] ? 'pain' : 'info'),
   'body-group': el => select(el.dataset.group, el.dataset.part || ''),
   'body-part': el => select(S.group, S.part === el.dataset.part ? '' : el.dataset.part),
@@ -177,6 +196,6 @@ const ACTIONS = {
   'body-zoom': el => { if (holo) holo.zoom(Number(el.dataset.v)); },
   'body-reset': () => look()
 };
-DF.bodyView = { status: () => (holo && holo.ready ? 'bereit' : failed ? 'Fehler: ' + failed : canvas ? 'lädt' : 'aus'), render, place, back, open, ACTIONS, state: S, init(a) { api = a; }, ctx(x) { c = x; }, get holo() { return holo; }, resized() { push(); look(0); } };
+DF.bodyView = { status: () => (holo && holo.ready ? 'bereit' : failed ? 'Fehler: ' + failed : canvas ? 'lädt' : 'aus'), render, place, back, open, ACTIONS, state: S, init(a) { api = a; }, ctx(x) { c = x; }, get holo() { return holo; }, get tries() { return tries; }, resized() { push(); look(0); } };
 root.addEventListener('resize', () => { if (holo && !holo.mini && canvas.clientWidth) { push(); look(0); } });
 })(typeof window !== 'undefined' ? window : globalThis);
