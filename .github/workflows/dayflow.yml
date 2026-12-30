@@ -113,7 +113,8 @@ jobs:
         timeout-minutes: 3
         run: dashboard/macos/build/DayFlow.app/Contents/MacOS/DayFlow --selftest "$RUNNER_TEMP/selbsttest"
 
-      # Manche virtuellen GitHub-Macs stellen keine 3D-Grafik bereit. Verbindlich ist deshalb der Job „webkit“.
+      # Die virtuellen GitHub-Macs haben keine echte Grafikkarte: Selbst Safari verliert dort jeden WebGL-Kontext.
+      # Der Selbsttest meldet beim Hologramm deshalb einen Fehler. Verbindlich ist der Job „webkit“.
       - name: Oberflächentests mit WebKit auf dem Mac (nur zur Information)
         continue-on-error: true
         env:
@@ -123,12 +124,6 @@ jobs:
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install webkit
           node dashboard/tests/ui.cjs
-
-      # Nach den WebKit-Tests noch einmal: zeigt, ob das Hologramm nur beim allerersten Grafikstart des Rechners fehlt
-      - name: Selbsttest wiederholen (nur zur Information)
-        continue-on-error: true
-        timeout-minutes: 3
-        run: dashboard/macos/build/DayFlow.app/Contents/MacOS/DayFlow --selftest "$RUNNER_TEMP/selbsttest/zweiter-lauf"
 
       - name: App für den Download packen
         run: |
