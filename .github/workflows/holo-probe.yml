@@ -1,0 +1,25 @@
+name: Hologramm-Probe
+on:
+  pull_request:
+    paths: [".github/workflows/holo-probe.yml", "dashboard/tests/webgl-probe.cjs"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15, macos-14, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          [ "$RUNNER_OS" = Linux ] && D=--with-deps
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install $D webkit
+          BROWSER=webkit node dashboard/tests/webgl-probe.cjs
+          BROWSER=webkit node dashboard/tests/ui.cjs "Klick ins Holo" || true
