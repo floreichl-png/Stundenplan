@@ -1,6 +1,6 @@
 # DayFlow – Design
 
-Stand: 12.12.2026 · Status: umgesetzt in Version 1.0 (Anleitung: [README](../README.md))
+Stand: 30.12.2026 · Status: umgesetzt in Version 1.1 (Anleitung: [README](../README.md))
 
 ## Worum es geht
 
@@ -74,6 +74,10 @@ web/
 ├─ js/game.js       XP, Level, Serie, Quests, Abzeichen (ohne DOM)
 ├─ js/glance.js     Menüleisten-Text, Tageswahl, Erinnerungen (ohne DOM)
 ├─ js/food.js       FoodFlow-Zustand lesen, Abhaken, Design (ohne DOM)
+├─ js/layout.js     Module der Startseite: Liste, Vorlagen, Anordnung im 12er-Raster (ohne DOM)
+├─ js/body-parts.js, js/body-info.js  Muskeln und Texte (ohne DOM)
+├─ js/body3d.js     Hologramm (WebGL 2, ohne Bibliothek)
+├─ js/home.js, js/widgets.js  Startseite zeichnen, ziehen, Größe ändern; zusätzliche Module
 ├─ js/store.js      eigener Zustand `dayflow-v1`
 ├─ js/backup.js     Gesamtsicherung DayFlow + FoodFlow (ohne DOM)
 ├─ js/native.js     Brücke zur Swift-Hülle, im Browser mit Ersatzfunktionen
@@ -125,6 +129,23 @@ web/
 - **Abzeichen** (einmalig, mit Datum): u. a. Erster Haken, Volle Runde, 7er- und
   30er-Serie, Eiweißprofi, Frühstarter, Gut vorbereitet, Wochenplaner, Level 5/10.
 - Abschaltbar in den Einstellungen.
+
+### Modulare Startseite
+- Zustand `home.widgets`: Liste aus Modul, Breite (3, 4, 6, 8, 12 von 12 Spalten) und Höhe
+  (0 = nach Inhalt). Die Reihenfolge bestimmt den Platz, freie Plätze in einer Reihe werden gefüllt.
+  Es gibt keine festen Koordinaten, deshalb überlappt nichts und kleine Fenster funktionieren.
+- Kacheln bleiben bei jeder Aktualisierung dieselben Elemente; wer gerade tippt, wird nicht gestört.
+- Inhalte (Notiz, Countdown, Aufgaben, Schlaf, Trinken, Schmerz) liegen getrennt von der Anordnung.
+- Wer von 1.0 kommt, erhält die Standardvorlage mit allen bisherigen Karten.
+
+### Körper
+- Modell aus Z-Anatomy, vereinfacht auf rund 470.000 Dreiecke in einer Datei (8,5 MB). Jeder Punkt
+  trägt die Nummer seines Muskels, eine kleine Textur hält Auswahl, Schmerz und Sichtbarkeit.
+  So genügt ein Zeichenaufruf je Ebene, und ein Klick liest die Nummer aus einem unsichtbaren Bild.
+- Eine einzige Leinwand wandert zwischen Ansicht und Kachel. Unsichtbar steht sie still.
+- Ohne WebGL 2 bleiben Liste, Texte und Schmerz-Notiz nutzbar.
+- Texte beschreiben und ordnen ein: keine Diagnose, keine Trainingsfreigabe, Warnzeichen mit klarer
+  Empfehlung. Studien werden mit Beweislage genannt; ohne eigene Studie steht das dabei.
 
 ### Gestaltung
 - Übernimmt das Farbsystem von FoodFlow (Original, Küste, Beere; dunkel und hell),

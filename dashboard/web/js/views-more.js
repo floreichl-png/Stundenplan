@@ -6,7 +6,7 @@ const { esc, icon, nf, meter, chip, shortDate, dotDate, plural, WD } = DF.ui;
 const V = DF.views = DF.views || {};
 
 /* ---------- Seitenleiste ---------- */
-const NAV = [['today', 'Heute', 'today', '1'], ['week', 'Stundenplan', 'week', '2'], ['food', 'Ernährung', 'leaf', '3'], ['progress', 'Erfolge', 'trophy', '4']];
+const NAV = [['today', 'Heute', 'today', '1'], ['week', 'Stundenplan', 'week', '2'], ['food', 'Ernährung', 'leaf', '3'], ['body', 'Körper', 'body', '4'], ['progress', 'Erfolge', 'trophy', '5']];
 V.nav = function (ctx) {
   return NAV.filter(n => n[0] !== 'progress' || ctx.game).map(([id, label, ic, key]) =>
     `<button type="button" data-action="nav" data-view="${id}" class="${ctx.view === id ? 'active' : ''}"${ctx.view === id ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${ctx.native ? `<kbd>⌘${key}</kbd>` : ''}</button>`).join('');

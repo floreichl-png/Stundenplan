@@ -1,8 +1,8 @@
-/* DayFlow · Ansicht „Heute“: Jetzt-Karte, Tagesquests, Stundenplan des Tages, Essen, Arbeiten, Woche. */
+/* DayFlow · Kacheln der Startseite für Schule und Essen: Jetzt-Karte, Tagesquests, Stundenplan des Tages, Essen, Arbeiten, Woche. */
 (function (root) {
 'use strict';
 const DF = root.DF;
-const { esc, icon, nf, meter, chip, time, longDate, shortDate, inDays, duration, greeting, plural, WD } = DF.ui;
+const { esc, icon, nf, meter, chip, time, longDate, shortDate, inDays, duration, plural, WD } = DF.ui;
 const V = DF.views = DF.views || {};
 
 /* ---------- gemeinsame Teile ---------- */
@@ -337,12 +337,4 @@ function isoWeek(key) {
   return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7);
 }
 V.isoWeek = isoWeek;
-
-V.today = function (ctx) {
-  const name = ctx.df.profile.name;
-  return `<div class="view-in">
-    <div class="page-head"><div><h1>${esc(greeting(ctx.now))}${name ? ', ' + esc(name) : ''}</h1><div class="sub"><span>${esc(longDate(ctx.today))}</span>${V.feedStatus(ctx)}</div></div>${V.player(ctx)}</div>
-    <div class="today-grid">${V.hero(ctx)}${V.quests(ctx)}${V.ttCard(ctx)}${V.foodCard(ctx)}${V.examsCard(ctx)}${V.weekCard(ctx)}</div>
-  </div>`;
-};
 })(typeof window !== 'undefined' ? window : globalThis);

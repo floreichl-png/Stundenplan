@@ -11,7 +11,7 @@ final class Selftest {
     private let output: URL
     private weak var app: AppDelegate?
     private var started = false
-    private let views = ["today", "week", "food", "progress", "settings"]
+    private let views = ["today", "week", "food", "body", "progress", "settings"]
 
     init(outputDirectory: URL) {
         output = outputDirectory
@@ -49,7 +49,7 @@ final class Selftest {
         }
         let view = views[index]
         web.command("nav", view)
-        let wait: Double = view == "food" ? 3.0 : 1.2
+        let wait: Double = view == "food" ? 3.0 : view == "body" ? 5.0 : 1.2
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             self?.snapshot(name: view) { self?.step(index + 1) }
         }

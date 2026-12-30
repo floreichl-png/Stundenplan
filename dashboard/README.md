@@ -12,8 +12,10 @@ Serie, Abzeichen), die dich dranbleiben lassen, ohne zu drängeln.
 | ![Stundenplan](docs/screenshots/woche.png) | ![Ernährung](docs/screenshots/ernaehrung.png) |
 | **Erfolge** | **Heute im hellen Design** |
 | ![Erfolge](docs/screenshots/erfolge.png) | ![Hell](docs/screenshots/heute-hell.png) |
+| **3D-Körper: Muskel anklicken** | **Startseite anpassen** |
+| ![Körper](docs/screenshots/koerper.png) | ![Anpassen](docs/screenshots/anpassen.png) |
 
-Alle Bilder zeigen Beispieldaten (erfundener Stundenplan).
+Alle Bilder zeigen Beispieldaten (erfundener Stundenplan, erfundene Einträge).
 
 ## Was DayFlow kann
 
@@ -25,6 +27,12 @@ Alle Bilder zeigen Beispieldaten (erfundener Stundenplan).
   anstehenden Arbeiten. Ein Klick auf eine Stunde zeigt alle Details.
 - **Ernährung:** FoodFlow 9.7 komplett eingebaut (Plan, Rezepte, Entdecken, Einkauf,
   Einstellungen) – unverändert, mit denselben Daten wie die Heute-Ansicht.
+- **Körper:** ein drehbares 3D-Hologramm mit Skelett, Haut und rund 90 anklickbaren Muskeln in
+  26 Gruppen. Erster Klick wählt die Gruppe, zweiter Klick den einzelnen Muskel. Die Karte daneben
+  erklärt kurz die Gruppe, was sie zur Regeneration braucht und welche Schmerzbilder typisch
+  sind. Die betroffene Stelle leuchtet im Modell. Schmerz lässt sich je Seite eintragen und
+  erscheint auf der Startseite. Orientierung, keine Diagnose.
+- **Startseite nach Wahl:** 17 Module zum Hinzufügen, Verschieben und Vergrößern, fünf Vorlagen.
 - **Erfolge:** XP, Level, Serie, Rekord, Abzeichen und ein Bild deiner letzten sechs Monate.
 - **Mac:** eigenes Fenster und Dock-Symbol, die nächste Stunde in der Menüleiste,
   Mitteilung kurz vor Schulbeginn, nach Pausen und bei Änderungen, Tastenkürzel,
@@ -79,11 +87,19 @@ wählen, die Spielelemente abschalten und Menüleiste und Erinnerungen einstelle
 
 | Kürzel | Aktion |
 |---|---|
-| ⌘1 · ⌘2 · ⌘3 · ⌘4 | Heute · Stundenplan · Ernährung · Erfolge |
+| ⌘1 · ⌘2 · ⌘3 · ⌘4 · ⌘5 | Heute · Stundenplan · Ernährung · Körper · Erfolge |
 | ⌘, | Einstellungen |
 | ⌘R | Stundenplan neu laden |
 | ⌘E · ⌘O | Sicherung exportieren · importieren |
-| Esc | Dialog schließen |
+| Esc | Dialog schließen, Muskel abwählen, Anpassen beenden |
+
+**Startseite anpassen:** oben rechts auf *Anpassen*. Module ziehen zum Verschieben, an der Ecke unten
+rechts ziehen für Breite und Höhe (Doppelklick: Höhe nach Inhalt), × zum Entfernen, *Hinzufügen*
+für neue. Mit der Tastatur: Tab zum Modul, Pfeiltasten verschieben, + und − ändern die Breite,
+Entf löscht. *Rückgängig* nimmt jeden Schritt zurück. Notizen, Aufgaben und Einträge bleiben
+erhalten, auch wenn du ihr Modul entfernst.
+
+**Hologramm:** ziehen dreht, Mausrad oder zwei Finger zoomen, Umschalt und ziehen verschiebt.
 
 Der Stundenplan wird beim Start, alle 30 Minuten und beim Zurückkehren ins Fenster
 aktualisiert (wenn er älter als 10 Minuten ist). Das Fenster zu schließen beendet DayFlow
@@ -134,10 +150,11 @@ bash Stundenplan/dashboard/macos/uninstall.sh --daten  # auch alle Daten lösche
   `untis_ical.py` – mit erfundenen Daten.
 - **Oberflächentests im Browser:** `node dashboard/tests/ui.cjs` (braucht das npm-Paket
   `playwright`; Abhaken, Lernen, Tastenkürzel, eingebettetes FoodFlow, Einführung mit echtem
-  Feed, Fehlermeldungen, Hell/Dunkel, Sicherung und Wiederherstellung).
+  Feed, Fehlermeldungen, Hell/Dunkel, Sicherung und Wiederherstellung, Module ziehen und in der
+  Größe ändern, Muskel im Hologramm anklicken). Nur ein Teil: `… ui.cjs Startseite`.
 - **Im Browser ausprobieren:** `python3 -m http.server -d dashboard/web 4180`, dann
   <http://localhost:4180/?demo=1> öffnen. Weitere Parameter: `mode=light`,
-  `now=2026-12-14T10:40`, `view=week|food|progress|settings`.
+  `now=2026-12-14T10:40`, `view=week|food|body|progress|settings`.
 - **Bauen:** `bash dashboard/macos/build.sh` (Universal: `ARCHS="arm64 x86_64"`).
   Selbsttest ohne Bedienung: `DayFlow.app/Contents/MacOS/DayFlow --selftest <ordner>`
   (Bildschirmfotos aller Ansichten plus `selftest.json`).
@@ -145,4 +162,16 @@ bash Stundenplan/dashboard/macos/uninstall.sh --daten  # auch alle Daten lösche
   aktuelle Version aus dem iCloud-Ordner und gibt die neuen Prüfsummen für den Test aus.
 - **App-Symbol:** `node dashboard/tools/make_icon.cjs` erzeugt `AppIcon.icns` aus
   `web/assets/icon.svg`.
+- **3D-Modell neu bauen:** `node dashboard/tools/build_body.mjs <node_modules>` (braucht
+  `meshoptimizer` und `@authorod/svitylo-3d-anatomy-data`), erzeugt `web/assets/body/`.
+- **Texte zu den Muskeln:** `web/js/body-info.js`, Zuordnung der Muskeln: `web/js/body-parts.js`.
 - Aufbau und Entscheidungen: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Quellen und Lizenzen
+
+- **3D-Modell:** [Z-Anatomy](https://www.z-anatomy.com), aufbauend auf BodyParts3D
+  (© The Database Center for Life Science). Bearbeitet, Lizenz
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.de), siehe
+  [LIZENZ.md](web/assets/body/LIZENZ.md).
+- **Schmerzbilder:** in Anlehnung an [gesundheitsinformation.de](https://www.gesundheitsinformation.de)
+  (IQWiG). Einzelne Studien sind in der App unter „Woher kommt das?“ genannt.

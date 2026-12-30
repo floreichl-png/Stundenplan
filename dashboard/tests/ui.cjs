@@ -105,9 +105,9 @@ test('Heute: Arbeit öffnet Details, Esc schließt', async () => {
 });
 
 /* ---------------- Navigation ---------------- */
-test('Navigation: Tastenkürzel ⌘1–4 und ⌘, wechseln die Ansicht', async () => {
+test('Navigation: Tastenkürzel ⌘1–5 und ⌘, wechseln die Ansicht', async () => {
   const page = await open(`?demo=1&now=${NOW}`);
-  for (const [key, view] of [['2', 'week'], ['4', 'progress'], [',', 'settings'], ['1', 'today']]) {
+  for (const [key, view] of [['2', 'week'], ['4', 'body'], ['5', 'progress'], [',', 'settings'], ['1', 'today']]) {
     await page.keyboard.press('Meta+' + key);
     await page.waitForTimeout(150);
     eq((await snap(page)).view, view, 'Meta+' + key);
@@ -271,18 +271,160 @@ test('Sicherung: Export enthält DayFlow und FoodFlow, Import stellt beides her'
   await done(fresh);
 });
 
+/* ---------------- Modulare Startseite ---------------- */
+const widgets = page => page.evaluate(() => JSON.parse(localStorage.getItem('dayflow-v1')).home.widgets);
+const ids = async page => (await widgets(page)).map(w => w.id);
+async function edit(page) { await page.locator('[data-action="w-edit"]').click(); await page.waitForSelector('.w-over'); }
+
+test('Startseite: Modul hinzufügen, entfernen, rückgängig, bleibt nach Neustart', async () => {
+  const page = await open(`?demo=1&now=${NOW}`);
+  await edit(page);
+  await page.locator('[data-action="w-gallery"]').click();
+  await page.locator('[data-action="w-add"][data-type="water"]').click();
+  await page.waitForSelector('.w[data-w="water"]');
+  await page.locator('[data-action="w-remove"][data-id="quests"]').click();
+  eq(await page.locator('.w[data-w="quests"]').count(), 0, 'entfernt');
+  await page.locator('[data-action="w-undo"]').click();
+  ok((await ids(page)).includes('quests'), 'rückgängig');
+  await page.locator('[data-action="w-remove"][data-id="quests"]').click();
+  await page.locator('[data-action="w-done"]').click();
+  await page.reload(); await page.waitForSelector('.w[data-w="water"]');
+  const l = await ids(page);
+  ok(l.includes('water') && !l.includes('quests'), 'gespeichert: ' + l);
+  await page.locator('[data-action="water"][data-n="1"]').click();
+  eq(await page.evaluate(() => DF.app._state.df.tools.water['2026-12-14']), 4, 'Glas gezählt');
+  await done(page);
+});
+
+test('Startseite: Ziehen verschiebt, Ecke ändert die Größe, Esc bricht ab', async () => {
+  const page = await open(`?demo=1&now=${NOW}`);
+  await edit(page);
+  const box = async id => page.locator(`.w[data-w="${id}"]`).boundingBox();
+  await page.waitForTimeout(500);
+  const drag = async (from, to, drop = true) => { await page.mouse.move(...from); await page.mouse.down(); for (let i = 1; i <= 6; i++) { await page.mouse.move(from[0] + (to[0] - from[0]) * i / 6, from[1] + (to[1] - from[1]) * i / 6); await page.waitForTimeout(40); } await page.waitForTimeout(200); await page.mouse.move(to[0] + 1, to[1]); if (drop) await page.mouse.up(); };
+  const mid = b => [b.x + b.width / 2, b.y + 90];
+  const before = await ids(page);
+  await drag(mid(await box('tt')), mid(await box('food')));
+  let l = await ids(page);
+  ok(l.indexOf('tt') > l.indexOf('food'), 'Reihenfolge geändert: ' + l);
+  await page.waitForTimeout(500);
+  ok((await box('tt')).x > (await box('food')).x, 'auch auf dem Bildschirm');
+  await drag(mid(await box('tt')), mid(await box('food')), false);
+  await page.keyboard.press('Escape'); await page.mouse.up();
+  eq(await ids(page), l, 'Esc bricht das Ziehen ab');
+  await page.locator('[data-action="w-undo"]').click();
+  eq(await ids(page), before, 'rückgängig');
+  await page.waitForTimeout(500);
+  const h = await page.locator('[data-resize="hero"]').boundingBox(), hero = await box('hero');
+  await drag([h.x + 15, h.y + 15], [hero.x + hero.width * 0.66, h.y + 75]);
+  const w = (await widgets(page)).find(x => x.id === 'hero');
+  eq(w.w, 8, 'Breite'); ok(w.h > 0, 'Höhe');
+  await page.waitForTimeout(500);
+  ok(Math.abs((await box('hero')).height - w.h * 20) < 2, 'Höhe übernommen');
+  await done(page);
+});
+
+test('Startseite: Tastatur verschiebt und ändert die Breite, Kacheln überlappen nicht', async () => {
+  const page = await open(`?demo=1&now=${NOW}`);
+  await edit(page);
+  await page.locator('[data-over="tt"]').focus();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('+');
+  const l = await widgets(page);
+  eq([l.findIndex(w => w.id === 'tt'), l.find(w => w.id === 'tt').w], [2, 6]);
+  for (const v of ['alles', 'minimal', 'sport', 'schule', 'standard']) {
+    await page.locator('[data-action="w-templates"]').first().click();
+    await page.locator(`[data-action="w-template"][data-v="${v}"]`).click();
+    for (const width of [1280, 1000, 700]) {
+      await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(250);
+      const check = () => page.evaluate(() => { const r = [...document.querySelectorAll('.w')].map(e => ({ id: e.dataset.w, r: e._r })), g = document.querySelector('.home-grid').clientWidth, out = []; for (const a of r) { if (a.r.x < 0 || a.r.x + a.r.w > g + 1) out.push(a.id + ' ragt hinaus'); for (const b of r) if (a.id < b.id && a.r.x < b.r.x + b.r.w - 1 && b.r.x < a.r.x + a.r.w - 1 && a.r.y < b.r.y + b.r.h - 1 && b.r.y < a.r.y + a.r.h - 1) out.push(a.id + ' über ' + b.id); } return out; });
+      let bad = await check();
+      for (let i = 0; i < 15 && bad.length; i++) { await page.waitForTimeout(200); bad = await check(); } // Fenstergröße setzt sich verzögert durch
+      eq(bad, [], v + ' bei ' + width);
+    }
+  }
+  await done(page);
+});
+
+test('Startseite: Notiz und Aufgaben überstehen Uhr, Vorlage und Neustart', async () => {
+  const page = await open(`?demo=1&now=${NOW}`);
+  await page.evaluate(() => { DF.home.setEditing(false); });
+  await edit(page);
+  await page.locator('[data-action="w-templates"]').first().click();
+  await page.locator('[data-action="w-template"][data-v="alles"]').click();
+  await page.locator('[data-action="w-done"]').click();
+  await page.locator('.note-area').fill('Bus um 7');
+  await page.evaluate(() => { DF.app._state.minute = ''; window.dispatchEvent(new Event('focus')); });
+  eq(await page.locator('.note-area').inputValue(), 'Bus um 7', 'Uhr lässt das Feld in Ruhe');
+  ok(await page.evaluate(() => document.activeElement.classList.contains('note-area')), 'Fokus bleibt');
+  await page.locator('[data-todo-input]').fill('<b>Tasche</b>'); await page.keyboard.press('Enter');
+  ok((await page.locator('.todos').innerText()).includes('<b>Tasche</b>'), 'Text wird nicht als HTML gelesen');
+  await page.waitForTimeout(500);
+  await edit(page);
+  await page.locator('[data-action="w-remove"][data-id="note-1"]').click();
+  await page.locator('[data-action="w-gallery"]').click();
+  await page.locator('[data-action="w-add"][data-type="note"]').click();
+  eq(await page.locator('.note-area').inputValue(), 'Bus um 7', 'Notiz kommt zurück');
+  await page.reload(); await page.waitForSelector('.note-area');
+  eq(await page.locator('.note-area').inputValue(), 'Bus um 7', 'nach Neustart');
+  await done(page);
+});
+
+/* ---------------- Körper ---------------- */
+test('Körper: Liste, Schmerzbild, Schmerz eintragen, erscheint auf der Startseite', async () => {
+  const page = await open(`?demo=1&now=${NOW}&view=body`);
+  await page.fill('#bodyQ', 'bizeps');
+  ok((await page.locator('.bl').allInnerTexts()).some(t => t.includes('Beinbizeps')), 'Suche findet Muskeln');
+  await page.fill('#bodyQ', '');
+  await page.locator('.bl[data-group="adduktoren"]').click();
+  ok((await page.locator('#bodyCard').innerText()).includes('Oberschenkel innen'), 'Karte');
+  await page.locator('[data-action="body-pattern"]').nth(1).click();
+  ok(/So fühlt es sich an[\s\S]*Zum Arzt, wenn/.test(await page.locator('#bodyCard').innerText()), 'Schmerzbild');
+  await page.locator('[data-action="body-pain"][data-side="l"][data-n="3"]').click();
+  ok((await page.locator('#bodyCard').innerText()).includes('Stoppzeichen'), 'Hinweis bei starkem Schmerz');
+  eq(await page.evaluate(() => JSON.parse(localStorage.getItem('dayflow-v1')).body.log['2026-12-14'].adduktoren), { l: 3 }, 'gespeichert');
+  await page.keyboard.press('Escape');
+  ok(await page.locator('#bodyCard').isHidden(), 'Esc schließt');
+  await page.keyboard.press('Meta+1'); await page.waitForTimeout(300);
+  ok((await page.locator('.w-body').innerText()).includes('Oberschenkel innen links: stark'), 'Kachel');
+  ok((await page.locator('.w-recovery').innerText()).includes('heute nicht belasten'), 'Regeneration');
+  await done(page);
+});
+
+test('Körper: Klick ins Hologramm wählt Gruppe, zweiter Klick den Muskel', async () => {
+  const page = await open(`?demo=1&now=${NOW}&view=body`);
+  await page.waitForTimeout(500);
+  if (!(await page.evaluate(() => !!DF.bodyView.holo))) { console.log('  (kein WebGL 2 in dieser Umgebung, Klicktest übersprungen)'); await done(page); return; }
+  await page.waitForFunction(() => DF.bodyView.holo.ready, null, { timeout: 20000 });
+  // Bildpunkt suchen, an dem das Modell selbst den gewünschten Muskel meldet
+  const find = (group, yaw, not) => page.evaluate(([g, y, n]) => { const H = DF.bodyView.holo; H.spin = false; if (y !== null) H.flyTo({ yaw: y }, 0); const c = document.querySelector('canvas.holo'), r = c.getBoundingClientRect(); for (let j = 0.15; j < 0.95; j += 0.02) for (let i = 0.24; i < 0.72; i += 0.01) { const x = i * r.width, yy = j * r.height, a = H.pickAt(x, yy); if (a && a.group === g && a.key !== n && document.elementFromPoint(r.left + x, r.top + yy) === c) return [r.left + x, r.top + yy, a.key]; } return null; }, [group, yaw, not || '']);
+  const p = await find('hamstrings', Math.PI);
+  ok(p, 'Hamstrings von hinten sichtbar');
+  await page.mouse.click(p[0], p[1]);
+  eq(await page.evaluate(() => [DF.bodyView.state.group, DF.bodyView.state.part]), ['hamstrings', ''], 'erster Klick: Gruppe');
+  await page.evaluate(() => DF.bodyView.holo.focus('back', 0)); await page.waitForTimeout(300);
+  const q = await find('hamstrings', null);
+  await page.mouse.click(q[0], q[1]);
+  eq(await page.evaluate(() => [DF.bodyView.state.group, DF.bodyView.state.part]), ['hamstrings', q[2]], 'zweiter Klick: Muskel');
+  const px = await page.evaluate(() => { const H = DF.bodyView.holo; H.flyTo({ yaw: 0 }, 0); return DF.bodyParts.PARTS.length && H.items.length; });
+  ok(px > 150, 'Modell vollständig: ' + px);
+  await done(page);
+});
+
 /* ---------------- Ablauf ---------------- */
 (async () => {
   const server = await serve();
   BASE = 'http://127.0.0.1:' + server.address().port;
-  browser = await launcher.launch();
+  browser = await launcher.launch(engine === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } : {});
   console.log(`Oberflächentests mit ${engine} ${browser.version()}`);
-  let failed = 0, count = 0;
-  for (const t of tests) {
-    if (only && !t.name.includes(only)) continue;
-    count++;
-    try { await t.fn(); console.log('✓ ' + t.name); } catch (e) { failed++; console.log('✗ ' + t.name + '\n    ' + String(e.message).split('\n')[0]); }
-  }
+  const list = tests.filter(t => !only || t.name.includes(only)), count = list.length;
+  let failed = 0, next = 0;
+  // Jeder Test hat seinen eigenen Speicher, deshalb dürfen mehrere gleichzeitig laufen
+  await Promise.all(Array.from({ length: Number(process.env.JOBS) || 3 }, async () => {
+    while (next < list.length) {
+      const t = list[next++];
+      try { await t.fn(); console.log('✓ ' + t.name); } catch (e) { failed++; console.log('✗ ' + t.name + '\n    ' + String(e.message).split('\n')[0]); }
+    }
+  }));
   await browser.close();
   server.close();
   console.log(failed ? `\n${failed} von ${count} Oberflächentests fehlgeschlagen.` : `\nOK: ${count} Oberflächentests bestanden.`);

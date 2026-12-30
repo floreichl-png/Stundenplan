@@ -68,7 +68,7 @@ final class Bridge {
             return
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("DayFlow/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue("DayFlow/1.1 (macOS)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, response, error in
             let result = Bridge.decode(data, response, error)
             DispatchQueue.main.async { reply(result.text, result.problem) }
