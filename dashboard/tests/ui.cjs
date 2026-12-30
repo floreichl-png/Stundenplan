@@ -71,12 +71,14 @@ test('Heute: Mahlzeit abhaken gibt XP, schreibt FoodFlow-Daten und lässt sich z
   const before = await snap(page);
   const tick = page.locator('.tick[aria-pressed="false"]').first();
   const k = await tick.getAttribute('data-k');
+  // Die Animation ist kurz: mitschreiben statt nach fester Zeit nachsehen (langsame CI-Rechner)
+  await page.evaluate(() => { new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => { if (n.classList && n.classList.contains('fly')) window._fly = true; }))).observe(document.body, { childList: true, subtree: true }); });
   await tick.click();
   await page.waitForTimeout(250);
   const after = await snap(page);
   eq(after.xp - before.xp, 10, '+10 XP');
   ok(await page.locator(`.tick[data-k="${k}"][aria-pressed="true"]`).count() === 1, 'Häkchen sichtbar');
-  ok(await page.locator('.fly').count() >= 1, '„+10 XP“ fliegt hoch');
+  ok(await page.evaluate(() => window._fly === true), '„+10 XP“ fliegt hoch');
   const f = await food(page);
   const entry = f.eaten['2026-12-14:' + k];
   ok(entry && entry.id && entry.name && entry.portions > 0, 'in FoodFlow gespeichert wie bei FoodFlows „gegessen“: ' + JSON.stringify(entry));

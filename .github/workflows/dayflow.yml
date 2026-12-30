@@ -63,6 +63,28 @@ jobs:
             exit 1
           }
 
+  webkit:
+    name: Oberflächentests mit WebKit
+    # Safari-Engine unter Linux: Hier läuft WebGL (Hologramm), auf den virtuellen GitHub-Macs nicht.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Alle Oberflächentests
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          BROWSER: webkit
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps webkit
+          node dashboard/tests/webgl-probe.cjs
+          node dashboard/tests/ui.cjs
+
   mac:
     name: Mac-App bauen und Selbsttest
     needs: tests
@@ -91,7 +113,8 @@ jobs:
         timeout-minutes: 3
         run: dashboard/macos/build/DayFlow.app/Contents/MacOS/DayFlow --selftest "$RUNNER_TEMP/selbsttest"
 
-      - name: Oberflächentests mit WebKit (Safari-Engine, nur zur Information)
+      # Der Mac-Rechner hat keine Grafikkarte: Der Hologramm-Klick scheitert hier immer. Verbindlich ist der Job „webkit“.
+      - name: Oberflächentests mit WebKit auf dem Mac (nur zur Information)
         continue-on-error: true
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
