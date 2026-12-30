@@ -137,7 +137,8 @@ const ease = t => 1 - Math.pow(1 - t, 3);
 
 function create(canvas, opts = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' });
-  if (!gl) return null;
+  // Ohne nutzbare Grafikkarte (z. B. in virtuellen Macs) liefert WebKit einen Kontext, der sofort verloren ist
+  if (!gl || gl.isContextLost()) return null;
   const H = {
     ready: false, mini: !!opts.mini, meta: null, items: [], error: '',
     yaw: opts.yaw || 0.35, pitch: 0.06, dist: 4.1, target: [0, 0.87, 0],
@@ -147,6 +148,7 @@ function create(canvas, opts = {}) {
   let R = null, raf = 0, dirty = true, last = 0, time = 0, fly = null, pickDirty = true, state = null, colors = null, running = false, destroyed = false, onScreen = true, framed = '', idleAt = 0;
 
   function setup(model) {
+    if (gl.isContextLost()) throw new Error('Grafik gerade nicht verfügbar');
     const { meta, buf } = model;
     H.meta = meta;
     H.items = meta.items.map((it, i) => { const p = DF.bodyParts.byKey[it[0]]; return { id: i + 1, key: it[0], side: it[1], lo: it.slice(2, 5), hi: it.slice(5, 8), group: p.group, deep: p.deep, part: p }; });
@@ -397,8 +399,8 @@ function create(canvas, opts = {}) {
   if (io) io.observe(canvas);
   const onVis = () => invalidate();
   document.addEventListener('visibilitychange', onVis);
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); H.ready = false; });
-  canvas.addEventListener('webglcontextrestored', () => load().then(setup).catch(() => {}));
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); H.ready = false; if (!destroyed && opts.onState) opts.onState(); });
+  canvas.addEventListener('webglcontextrestored', () => load().then(m => { if (destroyed) return; setup(m); if (opts.onState) opts.onState(); }).catch(() => {}));
 
   H.promise = load().then(m => { if (!destroyed) { setup(m); Object.assign(H, home()); invalidate(); } return H; }).catch(e => { H.error = String((e && e.message) || e); throw e; });
   H.promise.catch(() => {});

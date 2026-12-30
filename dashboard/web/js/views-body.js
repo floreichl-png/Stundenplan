@@ -15,11 +15,12 @@ function ensure() {
   if (canvas) return;
   canvas = document.createElement('canvas'); canvas.className = 'holo'; canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Drehbares 3D-Modell des Körpers. Alle Muskelgruppen stehen auch in der Liste.');
-  try { holo = DF.body3d.create(canvas, { onPick: pick, onHover: hover, onFrame: leader, onSpin: () => tools() }); } catch (e) { holo = null; failed = String(e.message || e); }
-  if (!holo) { failed = failed || 'Diese Umgebung unterstützt kein WebGL 2.'; return; }
-  holo.promise.then(() => { mark(); look(0); document.body.classList.add('holo-ready'); }).catch(e => { failed = String((e && e.message) || e); mark(); });
+  try { holo = DF.body3d.create(canvas, { onPick: pick, onHover: hover, onFrame: leader, onSpin: () => tools(), onState: () => { mark(); if (holo.ready) { if (!holo.mini) push(); look(0); } } }); } catch (e) { holo = null; failed = String(e.message || e); }
+  if (!holo) { failed = failed || 'WebGL 2 ist nicht verfügbar'; return; }
+  const mine = holo;
+  mine.promise.then(() => { if (holo !== mine) return; mark(); look(0); document.body.classList.add('holo-ready'); }).catch(e => { if (holo !== mine) return; failed = String((e && e.message) || e); mark(); });
 }
-function mark() { document.querySelectorAll('[data-holo-state]').forEach(el => { el.hidden = !!(holo && holo.ready); el.textContent = failed ? 'Das Hologramm kann hier nicht angezeigt werden. Die Texte findest du über die Liste.' : 'Hologramm wird aufgebaut …'; }); }
+function mark() { document.querySelectorAll('[data-holo-state]').forEach(el => { el.hidden = !!(holo && holo.ready); put(el, failed ? '<div><p>Das Hologramm kann gerade nicht angezeigt werden. Alle Texte findest du über die Liste.</p><button type="button" class="btn ghost small" data-action="body-retry">Erneut versuchen</button></div>' : 'Hologramm wird aufgebaut …'); }); }
 /** Leinwand dorthin hängen, wo sie gebraucht wird. */
 function place(slot, mini) {
   ensure();
@@ -156,6 +157,7 @@ function back() {
 /** Von außen öffnen (Kachel, Regeneration). */
 function open(group, tab) { if (group) { S.group = group; S.part = ''; S.side = ''; S.pain = 0; S.tab = tab || 'info'; } if (holo) holo._placed = false; api.go(); look(0); }
 const ACTIONS = {
+  'body-retry': () => { if (holo) holo.destroy(); if (canvas) canvas.remove(); holo = canvas = null; failed = ''; api.render(); },
   'body-open': el => open(el.dataset.group, today()[el.dataset.group] ? 'pain' : 'info'),
   'body-group': el => select(el.dataset.group, el.dataset.part || ''),
   'body-part': el => select(S.group, S.part === el.dataset.part ? '' : el.dataset.part),

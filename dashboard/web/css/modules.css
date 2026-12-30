@@ -130,6 +130,8 @@ html.native [data-h=bar]{top:36px}
 .holo{display:block;width:100%;height:100%;outline:none}
 .holo-state{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--muted);font-size:13.5px;pointer-events:none}
 .holo-state[hidden]{display:none}
+.holo-state p{max-width:260px;margin:0 0 10px}
+.holo-state .btn{pointer-events:auto}
 .w-body,.bodyview{background:radial-gradient(ellipse 75% 62% at 50% 46%,#113748 0,#0a1f2a 48%,#050f15 100%)}
 :root[data-skin=berry] .w-body,:root[data-skin=berry] .bodyview{background:radial-gradient(ellipse 75% 62% at 50% 46%,#322a5c 0,#1a1631 48%,#0b0916 100%)}
 .w-in>.w-body{padding:0;position:relative;overflow:hidden;min-height:260px;display:block;border-color:color-mix(in srgb,var(--holo) 26%,transparent)}

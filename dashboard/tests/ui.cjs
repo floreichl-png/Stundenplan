@@ -55,8 +55,10 @@ async function open(query, opts = {}) {
   return page;
 }
 async function done(page) {
-  const errs = page.errors.concat(await page.evaluate(() => DF.app.errors.slice()));
+  let errs = page.errors.concat(await page.evaluate(() => DF.app.errors.slice()));
   await page.context().close();
+  // Rechner ohne Grafikkarte (GitHub-Macs): WebKit meldet dort jeden WebGL-Kontext als verloren
+  if (engine === 'webkit') errs = errs.filter(e => e !== 'WebGL: context lost.');
   eq(errs, [], 'keine Fehler in der Konsole');
 }
 const snap = page => page.evaluate(() => DF.app.snapshot());
@@ -407,6 +409,19 @@ test('Körper: Klick ins Hologramm wählt Gruppe, zweiter Klick den Muskel', asy
   eq(await page.evaluate(() => [DF.bodyView.state.group, DF.bodyView.state.part]), ['hamstrings', q[2]], 'zweiter Klick: Muskel');
   const px = await page.evaluate(() => { const H = DF.bodyView.holo; H.flyTo({ yaw: 0 }, 0); return DF.bodyParts.PARTS.length && H.items.length; });
   ok(px > 150, 'Modell vollständig: ' + px);
+  await done(page);
+});
+
+test('Körper: ohne Grafikkarte bleiben Liste und Texte nutzbar, erneuter Versuch klappt', async () => {
+  const page = await open(`?demo=1&now=${NOW}`);
+  await page.evaluate(() => { const real = DF.body3d.create; window._real = real; DF.body3d.create = () => null; if (DF.bodyView.holo) DF.bodyView.ACTIONS['body-retry'](); });
+  await page.keyboard.press('Meta+4');
+  await page.locator('#body [data-action="body-retry"]').waitFor();
+  await page.locator('.bl[data-group="wade"]').click();
+  ok((await page.locator('#bodyCard').innerText()).includes('Wade'), 'Karte ohne Hologramm');
+  await page.evaluate(() => { DF.body3d.create = window._real; });
+  await page.locator('#body [data-action="body-retry"]').click();
+  if (await page.evaluate(() => !!DF.bodyView.holo)) await page.waitForFunction(() => DF.bodyView.status() === 'bereit', null, { timeout: 20000 });
   await done(page);
 });
 
