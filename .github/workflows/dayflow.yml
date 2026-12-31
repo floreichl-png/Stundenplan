@@ -230,6 +230,14 @@ jobs:
           $bmp.Save("$env:RUNNER_TEMP/bilder/desktop.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
           Stop-Process -Name DayFlow -Force
 
+      - name: "Vorübergehend: Bilder ins Protokoll"
+        if: always()
+        run: |
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP/bilder/*.jpg" | Where-Object Name -match 'desktop|4-body|0-ein') {
+            Write-Output "BILD $($f.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { "B64 $_" }
+          }
+
       - name: Entfernen
         run: |
           $dir = Split-Path $env:DAYFLOW_EXE
