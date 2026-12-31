@@ -1,6 +1,6 @@
 name: DayFlow
 
-# Prüft und baut die Mac-App DayFlow (dashboard/). Braucht keine Secrets und nur Leserechte.
+# Prüft und baut DayFlow für Mac und Windows (dashboard/). Braucht keine Secrets und nur Leserechte.
 # Pushes auf Arbeitszweige laufen über ihren Pull Request, damit jede Änderung nur einmal gebaut wird.
 on:
   push:
@@ -40,10 +40,13 @@ jobs:
           python-version: "3.12"
 
       - name: JavaScript-Syntax
-        run: for f in dashboard/web/js/*.js dashboard/tools/*.cjs dashboard/tests/*.cjs; do node --check "$f"; done
+        run: for f in dashboard/web/js/*.js dashboard/tools/*.cjs dashboard/tests/*.cjs dashboard/windows/*.cjs; do node --check "$f"; done
 
       - name: Kerntests (Kalender, Stundenplan, FoodFlow, Spielsystem, Sicherung)
         run: node dashboard/tests/run.cjs
+
+      - name: Windows-Hülle, Teile ohne Electron
+        run: node dashboard/tests/windows.cjs lib
 
       - name: Playwright und Chromium für die Oberflächentests
         run: |
@@ -147,5 +150,97 @@ jobs:
         with:
           name: DayFlow-Selbsttest
           path: ${{ runner.temp }}/selbsttest
+          if-no-files-found: ignore
+          retention-days: 14
+
+  windows-build:
+    name: Windows-App bauen
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Installationsdatei bauen
+        run: |
+          bash dashboard/windows/build.sh
+          sha256sum dashboard/windows/dist/DayFlow-Setup.exe dashboard/windows/dist/win-unpacked/DayFlow.exe dashboard/windows/dist/win-unpacked/resources/app.asar
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dashboard/windows/dist/DayFlow-Setup.exe
+          archive: false
+          retention-days: 30
+
+  windows:
+    name: Windows-App installieren und testen
+    needs: windows-build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: DayFlow-Setup.exe
+          path: ${{ runner.temp }}/setup
+          skip-decompress: true
+
+      - name: Installieren wie beim Nutzer (ohne Adminrechte, nur ohne Fenster)
+        run: |
+          $setup = Get-ChildItem "$env:RUNNER_TEMP/setup" -Recurse -Filter *.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $link = "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/DayFlow.lnk"
+          if (!(Test-Path $link)) { throw 'Kein Eintrag im Startmenü' }
+          if (!(Test-Path "$([Environment]::GetFolderPath('Desktop'))/DayFlow.lnk")) { throw 'Kein Symbol auf dem Desktop' }
+          $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          if (!(Test-Path $exe)) { throw "Programm fehlt: $exe" }
+          echo "Installiert: $exe"
+          echo "DAYFLOW_EXE=$exe" >> $env:GITHUB_ENV
+
+      - name: Installierte App bedienen (Einführung, Feed, alle Ansichten, Hologramm, Sicherung, Neustart, Umzug)
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          SHOTS: ${{ runner.temp }}/bilder
+        run: |
+          npm install --no-save --no-package-lock --prefix "$env:RUNNER_TEMP/pw" playwright@1.63.0
+          node dashboard/tests/windows.cjs
+          exit $LASTEXITCODE
+
+      - name: Bild vom Windows-Desktop mit laufender App
+        run: |
+          Start-Process $env:DAYFLOW_EXE -ArgumentList '--daten', "$env:RUNNER_TEMP/desktop"
+          Start-Sleep 12
+          if (!(Get-Process DayFlow -ErrorAction SilentlyContinue)) { throw 'DayFlow läuft nicht' }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP/bilder/desktop.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          Stop-Process -Name DayFlow -Force
+
+      - name: Entfernen
+        run: |
+          $dir = Split-Path $env:DAYFLOW_EXE
+          Start-Process "$dir/Uninstall DayFlow.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $env:DAYFLOW_EXE); $i++) { Start-Sleep 1 }
+          if (Test-Path $env:DAYFLOW_EXE) { throw 'Programm ist noch da' }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: DayFlow-Windows-Bilder
+          path: ${{ runner.temp }}/bilder
           if-no-files-found: ignore
           retention-days: 14
