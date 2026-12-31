@@ -1,0 +1,61 @@
+{
+  "name": "dayflow",
+  "productName": "DayFlow",
+  "version": "1.1.0",
+  "description": "Stundenplan und FoodFlow in einer App.",
+  "author": "DayFlow",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "publish": null,
+    "appId": "local.dayflow.DayFlow",
+    "productName": "DayFlow",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "lib.cjs",
+      "build/icon.ico"
+    ],
+    "extraResources": [
+      {
+        "from": "../web",
+        "to": "web",
+        "filter": [
+          "**/*",
+          "!**/.DS_Store"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "de",
+      "en-US"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": "nsis"
+    },
+    "nsis": {
+      "artifactName": "DayFlow-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DayFlow",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false
+    }
+  }
+}

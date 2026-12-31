@@ -1,5 +1,7 @@
 # Bauergebnis der Mac-App
 macos/build/
+# Bauergebnis der Windows-App
+windows/dist/
 .DS_Store
 __pycache__/
 node_modules/

@@ -7,9 +7,11 @@ const V = DF.views = DF.views || {};
 
 /* ---------- Seitenleiste ---------- */
 const NAV = [['today', 'Heute', 'today', '1'], ['week', 'Stundenplan', 'week', '2'], ['food', 'Ernährung', 'leaf', '3'], ['body', 'Körper', 'body', '4'], ['progress', 'Erfolge', 'trophy', '5']];
+/** Tastenkürzel, wie es auf dem Gerät heißt. */
+V.key = (ctx, key) => (ctx.windows ? 'Strg+' : '⌘') + key;
 V.nav = function (ctx) {
   return NAV.filter(n => n[0] !== 'progress' || ctx.game).map(([id, label, ic, key]) =>
-    `<button type="button" data-action="nav" data-view="${id}" class="${ctx.view === id ? 'active' : ''}"${ctx.view === id ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${ctx.native ? `<kbd>⌘${key}</kbd>` : ''}</button>`).join('');
+    `<button type="button" data-action="nav" data-view="${id}" class="${ctx.view === id ? 'active' : ''}"${ctx.view === id ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${ctx.native ? `<kbd>${V.key(ctx, key)}</kbd>` : ''}</button>`).join('');
 };
 V.sideFoot = function (ctx) {
   const g = ctx.g, lv = g.level, s = g.streak;
@@ -18,7 +20,7 @@ V.sideFoot = function (ctx) {
       ${meter(g.xp - lv.from, lv.to - lv.from, { thin: true, label: 'Fortschritt zum nächsten Level' })}
       <div class="lvl-row"><span>${icon('flame')}Serie <b>${s.current}</b></span><span>Rekord <b>${s.best}</b></span></div>
     </button>` : '';
-  return `${level}<button type="button" class="side-link${ctx.view === 'settings' ? ' active' : ''}" data-action="nav" data-view="settings">${icon('gear')}<span>Einstellungen</span>${ctx.native ? '<kbd style="margin-left:auto;font-size:11px;opacity:.65">⌘,</kbd>' : ''}</button>`;
+  return `${level}<button type="button" class="side-link${ctx.view === 'settings' ? ' active' : ''}" data-action="nav" data-view="settings">${icon('gear')}<span>Einstellungen</span>${ctx.native ? '<kbd style="margin-left:auto;font:500 11px/1 -apple-system,system-ui,sans-serif;opacity:.65">' + V.key(ctx, ',') + '</kbd>' : ''}</button>`;
 };
 
 /* ---------- Erfolge ---------- */
@@ -91,14 +93,15 @@ V.settings = function (ctx) {
   const foodInfo = food
     ? `<p class="note ok">FoodFlow ist eingerichtet${df.foodDemo ? ' (Beispielplan)' : ''} · ${plural(Object.keys(food.state.days).length, 'Tag', 'Tage')} geplant · ${plural(food.catalog.length, 'Rezept', 'Rezepte')}</p>`
     : '<p class="note">FoodFlow ist noch nicht eingerichtet.</p>';
-  const mac = ctx.native ? `<section class="card"><div class="card-h"><h2>${icon('today')}Mac</h2></div>
-      <div class="set-row"><div class="lbl"><b>Nächste Stunde in der Menüleiste</b><small>Zeigt oben rechts, was als Nächstes ansteht.</small></div>${sw('menubar', df.prefs.menubar, 'Menüleiste')}</div>
+  const device = ctx.windows ? 'PC' : 'Mac';
+  const shell = ctx.native ? `<section class="card"><div class="card-h"><h2>${icon('today')}${ctx.windows ? 'Windows' : 'Mac'}</h2></div>
+      <div class="set-row"><div class="lbl">${ctx.windows ? '<b>Symbol im Infobereich</b><small>Unten rechts neben der Uhr: Maus darauf zeigt die nächste Stunde. DayFlow läuft dort weiter, wenn du das Fenster schließt. Ohne Symbol beendet Schließen die App, dann kommen auch keine Erinnerungen.</small>' : '<b>Nächste Stunde in der Menüleiste</b><small>Zeigt oben rechts, was als Nächstes ansteht.</small>'}</div>${sw('menubar', df.prefs.menubar, ctx.windows ? 'Infobereich' : 'Menüleiste')}</div>
       <div class="set-row"><div class="lbl"><b>Erinnerungen</b><small>Mitteilung vor der ersten Stunde, nach Pausen und bei Änderungen (Raum, Vertretung).</small></div><div class="inline">${df.prefs.remind ? `<select class="field" data-field="remindMin" aria-label="Minuten vorher">${[5, 10, 15].map(m => `<option value="${m}"${df.prefs.remindMin === m ? ' selected' : ''}>${m} min vorher</option>`).join('')}</select>` : ''}${sw('remind', df.prefs.remind, 'Erinnerungen')}</div></div>
     </section>` : '';
-  return `<div class="view-in"><div class="page-head"><div><h1>Einstellungen</h1><div class="sub">Alles bleibt auf diesem Mac. Es gibt kein Konto und keine Cloud.</div></div></div>
+  return `<div class="view-in"><div class="page-head"><div><h1>Einstellungen</h1><div class="sub">Alles bleibt auf diesem ${device}. Es gibt kein Konto und keine Cloud.</div></div></div>
   <div class="settings">
     <section class="card"><div class="card-h"><h2>${icon('week')}Stundenplan</h2>${V.feedStatus(ctx)}</div>
-      <div class="set-row stack"><div class="lbl"><b>Kalender-Adresse</b><small>Die Adresse des Stundenplan-Kalenders (beginnt mit <code>webcal://</code> oder <code>https://</code>). In Apple Kalender: Rechtsklick auf „Stundenplan“ → Informationen → Adresse kopieren. Sie wird nur auf diesem Mac gespeichert.</small></div>
+      <div class="set-row stack"><div class="lbl"><b>Kalender-Adresse</b><small>Die Adresse des Stundenplan-Kalenders (beginnt mit <code>webcal://</code> oder <code>https://</code>). ${ctx.windows ? 'Am Mac in' : 'In'} Apple Kalender: Rechtsklick auf „Stundenplan“ → Informationen → Adresse kopieren. Sie wird nur auf diesem ${device} gespeichert.</small></div>
         <div class="inline"><input class="field" id="feedUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="webcal://…/Stundenplan/….ics" value="${esc(df.timetable.url)}"><button type="button" class="btn" data-action="feed-save">${icon('refresh')}Speichern &amp; laden</button></div>
         <details class="more"${df.timetable.examsUrl ? ' open' : ''}><summary>Adresse für Arbeiten (wird sonst automatisch abgeleitet)</summary><input class="field" id="examsUrl" type="url" autocomplete="off" spellcheck="false" placeholder="${esc(df.timetable.url ? DF.ics.examsUrl(df.timetable.url) : '…-arbeiten.ics')}" value="${esc(df.timetable.examsUrl)}"></details>
         ${feedNote}</div>
@@ -116,7 +119,7 @@ V.settings = function (ctx) {
       <div class="set-row"><div class="lbl"><b>Name</b><small>Für die Begrüßung.</small></div><input class="field" data-field="name" style="width:220px" maxlength="40" placeholder="optional" value="${esc(df.profile.name)}" aria-label="Name"></div>
       <div class="set-row"><div class="lbl"><b>Spielelemente</b><small>XP, Level, Serie und Abzeichen. Ausgeschaltet bleiben die Tagesaufgaben ohne Punkte.</small></div>${sw('game', df.prefs.game, 'Spielelemente')}</div>
     </section>
-    ${mac}
+    ${shell}
     <section class="card"><div class="card-h"><h2>${icon('folder')}Daten &amp; Sicherung</h2></div>
       <div class="set-row"><div class="lbl"><b>Alles sichern</b><small>DayFlow und FoodFlow in einer Datei.${ctx.native ? ' Zusätzlich legt DayFlow nach jeder Änderung automatisch eine Sicherung an.' : ''}</small></div><div class="inline"><button type="button" class="btn ghost" data-action="export-all">${icon('download')}Exportieren</button>${ctx.native ? `<button type="button" class="btn ghost" data-action="reveal-backups">${icon('folder')}Ordner</button>` : ''}</div></div>
       <div class="set-row"><div class="lbl"><b>Sicherung wiederherstellen</b><small>DayFlow- oder FoodFlow-Sicherung. Vorhandene Daten werden ersetzt.</small></div><button type="button" class="btn ghost" data-action="import-all">${icon('upload')}Importieren</button></div>
@@ -134,12 +137,13 @@ V.onboarding = function (ctx, step) {
       <p class="lead" style="margin-top:18px">Morgens einmal reinschauen: welche Stunde als Nächstes kommt, was ausfällt, welche Arbeit ansteht und was es zu essen gibt. Für abgehakte Mahlzeiten und gute Vorbereitung gibt es XP, Level und Abzeichen.</p>
       <label class="lbl" for="onbName"><b>Wie heißt du?</b><small>Optional, nur für die Begrüßung.</small></label>
       <input class="field" id="onbName" maxlength="40" style="margin-top:8px" value="${esc(ctx.df.profile.name)}" placeholder="Name" autofocus>
+      ${ctx.windows ? `<div class="choices" style="margin-top:14px"><button type="button" class="choice" data-action="import-all"><span class="qi">${icon('upload')}</span><span><b>Du hast DayFlow schon auf dem Mac?</b><small>Dort: Einstellungen → Alles sichern → Exportieren. Die Datei hier öffnen, dann ist alles da.</small></span></button></div>` : ''}
       <div class="modal-actions"><button type="button" class="btn" data-action="onb-next" data-step="1">Weiter ${icon('right')}</button></div>`;
   }
   if (step === 2) {
     return `${dots}<h2>Stundenplan verbinden</h2>
       <p class="lead">DayFlow liest den Kalender, den dein Stundenplan-Skript stündlich aus WebUntis erzeugt – Entfall, Raumänderungen, Vertretungen und Arbeiten inklusive. Zugangsdaten braucht DayFlow nicht.</p>
-      <label class="lbl" for="onbUrl"><b>Kalender-Adresse</b><small>Apple Kalender → Rechtsklick auf „Stundenplan“ → Informationen → Adresse kopieren.</small></label>
+      <label class="lbl" for="onbUrl"><b>Kalender-Adresse</b><small>${ctx.windows ? 'Am Mac: ' : ''}Apple Kalender → Rechtsklick auf „Stundenplan“ → Informationen → Adresse kopieren.</small></label>
       <div class="inline" style="margin-top:8px"><input class="field" id="onbUrl" type="url" autocomplete="off" spellcheck="false" placeholder="webcal://…/Stundenplan/….ics" value="${esc(ctx.df.timetable.url)}"><button type="button" class="btn" data-action="onb-feed">Verbinden</button></div>
       <p class="note" id="onbFeedNote" style="min-height:18px"></p>
       <div class="choices"><button type="button" class="choice" data-action="onb-demo"><span class="qi">${icon('sparkle')}</span><span><b>Erst mal mit Beispieldaten</b><small>Ein erfundener Stundenplan – jederzeit in den Einstellungen änderbar.</small></span></button></div>

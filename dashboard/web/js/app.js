@@ -215,7 +215,7 @@ function evaluate(opts = {}) {
 }
 function recompute() { readFood(); evaluate(); }
 
-/* ---------- Mac: Menüleiste und Erinnerungen ---------- */
+/* ---------- Menüleiste/Infobereich und Erinnerungen ---------- */
 function updateMenubar() {
   if (!DF.native.has) return;
   const visible = S.df.prefs.menubar && !!S.T;
@@ -238,7 +238,7 @@ function afterTimetable() { updateMenubar(); scheduleReminders(); }
 function ctx() {
   return {
     now: now(), today: today(), df: S.df, T: S.T, feed: S.feed, food: S.food, fday: S.fday, g: S.g,
-    game: S.df.prefs.game, native: DF.native.has, view: S.view, ttPick: S.ttPick, weekStart: S.weekStart,
+    game: S.df.prefs.game, native: DF.native.has, windows: DF.native.windows, view: S.view, ttPick: S.ttPick, weekStart: S.weekStart,
     foodTab: S.foodTab, theme: theme(), version: VERSION, foodflowVersion: FOODFLOW_VERSION
   };
 }
@@ -324,7 +324,7 @@ async function importFood(text) {
   if (!p.ok) { toast(p.message, { icon: 'info', ms: 6500 }); return; }
   if (!p.foodflow) { toast('In dieser Datei sind keine FoodFlow-Daten.', { icon: 'info' }); return; }
   const inOnb = S.onbStep > 0;
-  if (S.food && !S.df.foodDemo && !(await confirmDialog('FoodFlow-Daten ersetzen?', 'Die vorhandenen FoodFlow-Daten auf diesem Mac werden durch die Sicherung ersetzt.', 'Ersetzen'))) return;
+  if (S.food && !S.df.foodDemo && !(await confirmDialog('FoodFlow-Daten ersetzen?', 'Die vorhandenen FoodFlow-Daten auf diesem Gerät werden durch die Sicherung ersetzt.', 'Ersetzen'))) return;
   await safetyBackup();
   const r = DF.backup.apply(LS, { ...p, dayflow: null });
   if (!r.ok) { toast(r.message, { icon: 'info' }); return; }
@@ -337,11 +337,13 @@ async function importAll(text) {
   const p = DF.backup.parse(text, FF);
   if (!p.ok) { toast(p.message, { icon: 'info', ms: 6500 }); return; }
   if (p.kind === 'foodflow') return importFood(text);
-  if (!(await confirmDialog('Sicherung wiederherstellen?', `DayFlow${p.foodflow ? ' und FoodFlow' : ''} werden durch den Stand aus der Sicherung ersetzt.`, 'Wiederherstellen'))) return;
+  const inOnb = S.onbStep > 0; // in der Einführung ist noch nichts da, was verloren gehen könnte
+  if (!inOnb && !(await confirmDialog('Sicherung wiederherstellen?', `DayFlow${p.foodflow ? ' und FoodFlow' : ''} werden durch den Stand aus der Sicherung ersetzt.`, 'Wiederherstellen'))) return;
   await safetyBackup();
   const r = DF.backup.apply(LS, p);
   if (!r.ok) { toast(r.message, { icon: 'info' }); return; }
   S.df = DF.store.load(LS);
+  if (inOnb) { S.df.onboarded = true; S.onbStep = 0; saveDf(); closeModal(); }
   initFeed(); foodWritten(); evaluate({ quiet: true }); applyTheme(); render(); afterTimetable();
   if (S.feed.mode === 'live') refresh(false);
   toast(r.message, { icon: 'check' });
@@ -643,6 +645,7 @@ function seedDemo() {
 /* ---------- Start ---------- */
 async function start() {
   if (DF.native.has) document.documentElement.classList.add('native');
+  if (DF.native.windows) document.documentElement.classList.add('windows');
   if (DEMO_PARAM) seedDemo();
   else await maybeRestore();
   S.df = DF.store.load(LS);

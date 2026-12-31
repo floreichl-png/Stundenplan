@@ -165,6 +165,16 @@ web/
 - **Fenster:** transparente Titelleiste, Größe und Position bleiben erhalten; Schließen beendet
   die App nicht (Menüleiste und Erinnerungen laufen weiter).
 
+### Windows-Hülle
+- `dashboard/windows` ersetzt nur die Swift-Hülle; `dashboard/web` ist für beide Geräte gleich und kennt den
+  Unterschied allein über `DF.native.windows` (Strg statt ⌘, Infobereich statt Menüleiste).
+- **Electron** statt WebView2: bringt die Browser-Engine mit, läuft daher überall gleich (Hologramm, FoodFlow),
+  lässt sich unter Linux bauen und testen. Preis: rund 100 MB statt weniger MB.
+- Gleiches Schema `dayflow://localhost/`, gleiche Befehle der Brücke, gleiches Sicherungsformat. Die Oberfläche
+  läuft abgeschottet (Sandbox, kein Node); Links nach außen öffnen im Browser.
+- Erinnerungen verschickt die laufende App selbst; nach „Beenden“ kommen keine mehr.
+- Installation für den angemeldeten Nutzer ohne Adminrechte, unsigniert (SmartScreen-Hinweis beim ersten Start).
+
 ### Daten und Sicherheit
 - Zustand im LocalStorage des Web-Views: `foodflow-v2` (FoodFlow), `dayflow-v1`
   (Dashboard), `dayflow-cache` (letzter Feed).

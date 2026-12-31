@@ -1,6 +1,6 @@
 # DayFlow
 
-**Stundenplan und FoodFlow in einer Mac-App.** Morgens einmal draufschauen und sofort
+**Stundenplan und FoodFlow in einer App für Mac und Windows.** Morgens einmal draufschauen und sofort
 wissen, was heute ansteht: welche Stunde gerade läuft, was ausfällt oder sich geändert hat,
 welche Arbeit kommt und was es zu essen gibt. Mit leichten Spielelementen (XP, Level,
 Serie, Abzeichen), die dich dranbleiben lassen, ohne zu drängeln.
@@ -38,7 +38,25 @@ Alle Bilder zeigen Beispieldaten (erfundener Stundenplan, erfundene Einträge).
   Mitteilung kurz vor Schulbeginn, nach Pausen und bei Änderungen, Tastenkürzel,
   automatische Sicherungen. Funktioniert offline mit dem zuletzt geladenen Stand.
 
-## Installieren
+## Installieren unter Windows
+
+Du brauchst Windows 10 oder 11 (64 Bit), sonst nichts.
+
+1. **DayFlow-Setup.exe** doppelklicken. Fertig: DayFlow startet von selbst und liegt als Symbol auf dem
+   Desktop und im Startmenü. Adminrechte sind nicht nötig. Die Datei liegt auf GitHub unter *Actions* →
+   „DayFlow“ → neuester Lauf → Artefakt **DayFlow-Setup.exe**.
+2. Meldet Windows „Der Computer wurde durch Windows geschützt“: *Weitere Informationen* →
+   *Trotzdem ausführen*. Das kommt, weil die App keine gekaufte Signatur hat.
+3. **Daten vom Mac mitnehmen:** auf dem Mac *Einstellungen → Alles sichern → Exportieren*, die Datei auf den
+   PC bringen und dort in der Einführung *Du hast DayFlow schon auf dem Mac?* wählen (später:
+   *Einstellungen → Sicherung wiederherstellen*). Beide Geräte gleichen sich danach nicht von selbst ab.
+
+Schließt du das Fenster, läuft DayFlow unten rechts im Infobereich weiter und erinnert dich. Beenden: Rechtsklick
+auf das Symbol → *DayFlow beenden* oder Strg+Q. Statt ⌘ gilt überall Strg. Sicherungen liegen in
+`%APPDATA%\DayFlow\Sicherungen`. Aktualisieren: neue Setup-Datei ausführen, die Daten bleiben.
+Entfernen: *Windows-Einstellungen → Apps → DayFlow*.
+
+## Installieren auf dem Mac
 
 Einmalig, etwa fünf Minuten. Du brauchst macOS 12 oder neuer.
 
@@ -158,9 +176,12 @@ bash Stundenplan/dashboard/macos/uninstall.sh --daten  # auch alle Daten lösche
 - **Bauen:** `bash dashboard/macos/build.sh` (Universal: `ARCHS="arm64 x86_64"`).
   Selbsttest ohne Bedienung: `DayFlow.app/Contents/MacOS/DayFlow --selftest <ordner>`
   (Bildschirmfotos aller Ansichten plus `selftest.json`).
+- **Windows-App:** `dashboard/windows` (Electron). Ausprobieren: `npm ci && npm start`. Bauen:
+  `bash dashboard/windows/build.sh` (Linux, macOS) oder `npm run dist` (Windows). Tests:
+  `node dashboard/tests/windows.cjs` (nur ohne Electron: `… windows.cjs lib`).
 - **FoodFlow aktualisieren:** `bash dashboard/tools/sync_foodflow.sh` kopiert die
   aktuelle Version aus dem iCloud-Ordner und gibt die neuen Prüfsummen für den Test aus.
-- **App-Symbol:** `node dashboard/tools/make_icon.cjs` erzeugt `AppIcon.icns` aus
+- **App-Symbol:** `node dashboard/tools/make_icon.cjs` erzeugt `AppIcon.icns` und `icon.ico` aus
   `web/assets/icon.svg`.
 - **3D-Modell neu bauen:** `node dashboard/tools/build_body.mjs <node_modules>` (braucht
   `meshoptimizer` und `@authorod/svitylo-3d-anatomy-data`), erzeugt `web/assets/body/`.

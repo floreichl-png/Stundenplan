@@ -424,3 +424,9 @@ html.native .food-head{padding-top:38px}
   .hero-fig{text-align:left}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- Windows: Fensterknöpfe oben rechts, Fenster an der oberen Kante ziehen ---------- */
+html.windows body::before{content:"";position:fixed;inset:0 0 auto 0;height:32px;-webkit-app-region:drag;pointer-events:none}
+html.windows .side{padding-top:26px}
+html.windows .modal{-webkit-app-region:no-drag}
+html.windows *{scrollbar-width:thin}

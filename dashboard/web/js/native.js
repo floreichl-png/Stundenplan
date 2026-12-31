@@ -1,15 +1,19 @@
-/* DayFlow · Brücke zur Mac-Hülle (Swift). Im Browser gibt es für alles einen Ersatz,
-   damit die Oberfläche auch ohne Mac-App läuft und testbar bleibt.
-   Protokoll: postMessage({ id, cmd, data }) → Swift antwortet mit DF.native._reply(id, ergebnis, fehler). */
+/* DayFlow · Brücke zur Mac-Hülle (Swift) und zur Windows-Hülle (Electron). Im Browser gibt es für alles
+   einen Ersatz, damit die Oberfläche auch ohne App läuft und testbar bleibt.
+   Protokoll: postMessage({ id, cmd, data }) → Swift antwortet mit DF.native._reply(id, ergebnis, fehler).
+   Windows: dayflowWindows.call(cmd, data) → { result } oder { error } (dashboard/windows/preload.cjs). */
 (function (root) {
 'use strict';
 
-const handler = root.webkit && root.webkit.messageHandlers && root.webkit.messageHandlers.native;
+const win = root.dayflowWindows;
+const handler = win
+  ? { postMessage: m => { win.call(m.cmd, m.data).then(r => _reply(m.id, r.result, r.error), e => _reply(m.id, null, e.message)); } }
+  : root.webkit && root.webkit.messageHandlers && root.webkit.messageHandlers.native;
 const pending = new Map();
 let seq = 0;
 
 function call(cmd, data) {
-  if (!handler) return Promise.reject(new Error('Nur in der Mac-App verfügbar.'));
+  if (!handler) return Promise.reject(new Error('Nur in der DayFlow-App verfügbar.'));
   return new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve, reject });
@@ -17,7 +21,7 @@ function call(cmd, data) {
     catch (e) { pending.delete(id); reject(e); }
   });
 }
-/** Wird von Swift aufgerufen. */
+/** Antwort der Hülle (Swift ruft das direkt auf). */
 function _reply(id, result, error) {
   const p = pending.get(id);
   if (!p) return;
@@ -27,7 +31,7 @@ function _reply(id, result, error) {
 /** Ohne Antwort senden (Menüleiste, Design …); Fehler sind hier egal. */
 function send(cmd, data) { if (handler) call(cmd, data).catch(() => {}); }
 
-/** Kalenderdatei laden. In der App ohne CORS über Swift, im Browser per fetch. */
+/** Kalenderdatei laden. In der App ohne CORS über die Hülle, im Browser per fetch. */
 async function fetchText(url) {
   if (handler) return call('fetch', { url });
   const res = await fetch(url, { cache: 'no-store' });
@@ -53,7 +57,7 @@ function saveFile(name, text) {
 
 root.DF = root.DF || {};
 root.DF.native = {
-  has: !!handler, call, send, _reply, fetchText, open, saveFile,
+  has: !!handler, windows: !!win, call, send, _reply, fetchText, open, saveFile,
   backup: text => (handler ? call('backup', { text }) : Promise.resolve(false)),
   restore: () => (handler ? call('restore') : Promise.resolve(null)),
   status: (title, items, visible = true) => send('status', { title, items, visible: !!visible }),
