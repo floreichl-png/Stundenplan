@@ -61,6 +61,8 @@ async function done(page) {
   if (engine === 'webkit') errs = errs.filter(e => e !== 'WebGL: context lost.');
   eq(errs, [], 'keine Fehler in der Konsole');
 }
+/** Zeichnet der Browser überhaupt noch? Unterscheidet einen Fehler im Raster von einem stockenden Rechner. */
+const frames = page => page.evaluate(() => new Promise(r => { const t = performance.now(); requestAnimationFrame(() => r('nächstes Bild nach ' + Math.round(performance.now() - t) + ' ms')); setTimeout(() => r('kein neues Bild in 5 s'), 5000); }));
 const snap = page => page.evaluate(() => DF.app.snapshot());
 const food = page => page.evaluate(() => JSON.parse(localStorage.getItem('foodflow-v2') || 'null'));
 const frame = page => page.frame({ url: /foodflow\/index\.html/ });
@@ -343,6 +345,7 @@ test('Startseite: Tastatur verschiebt und ändert die Breite, Kacheln überlappe
       const check = () => page.evaluate(() => { const r = [...document.querySelectorAll('.w')].map(e => ({ id: e.dataset.w, r: e._r })), g = document.querySelector('.home-grid').clientWidth, out = []; for (const a of r) { if (a.r.x < 0 || a.r.x + a.r.w > g + 1) out.push(a.id + ' ragt hinaus'); for (const b of r) if (a.id < b.id && a.r.x < b.r.x + b.r.w - 1 && b.r.x < a.r.x + a.r.w - 1 && a.r.y < b.r.y + b.r.h - 1 && b.r.y < a.r.y + a.r.h - 1) out.push(a.id + ' über ' + b.id); } return out; });
       let bad = await check();
       for (let i = 0; i < 15 && bad.length; i++) { await page.waitForTimeout(200); bad = await check(); } // Fenstergröße setzt sich verzögert durch
+      if (bad.length) bad.push(await frames(page));
       eq(bad, [], v + ' bei ' + width);
     }
   }
@@ -445,14 +448,25 @@ test('Körper: verlorene Grafik baut sich von selbst wieder auf', async () => {
   browser = await launcher.launch(engine === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } : {});
   console.log(`Oberflächentests mit ${engine} ${browser.version()}`);
   const list = tests.filter(t => !only || t.name.includes(only)), count = list.length;
-  let failed = 0, next = 0;
-  // Jeder Test hat seinen eigenen Speicher, deshalb dürfen mehrere gleichzeitig laufen
-  await Promise.all(Array.from({ length: Number(process.env.JOBS) || 3 }, async () => {
-    while (next < list.length) {
-      const t = list[next++];
-      try { await t.fn(); console.log('✓ ' + t.name); } catch (e) { failed++; console.log('✗ ' + t.name + '\n    ' + String(e.message).split('\n')[0]); }
-    }
-  }));
+  let failed = 0;
+  async function run(todo, jobs) {
+    let next = 0;
+    await Promise.all(Array.from({ length: jobs }, async () => {
+      while (next < todo.length) {
+        const t = todo[next++];
+        let timer;
+        const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('nach 2 Minuten abgebrochen')), 120000); });
+        try { await Promise.race([t.fn(), late]); console.log('✓ ' + t.name); } catch (e) { failed++; console.log('✗ ' + t.name + '\n    ' + String(e.message).split('\n')[0]); }
+        clearTimeout(timer);
+        if (jobs === 1) await Promise.all(browser.contexts().map(c => c.close().catch(() => {}))); // Reste gescheiterter Tests rechnen sonst weiter
+      }
+    }));
+  }
+  // Jeder Test hat seinen eigenen Speicher, deshalb dürfen mehrere gleichzeitig laufen. Ausnahme: Alle Seiten teilen
+  // sich einen Grafikprozess, und das Hologramm rechnet hier ohne Grafikkarte. Tests damit laufen einzeln danach.
+  const heavy = t => /^Körper|Tastatur verschiebt/.test(t.name);
+  await run(list.filter(t => !heavy(t)), Number(process.env.JOBS) || 3);
+  await run(list.filter(heavy), 1);
   await browser.close();
   server.close();
   console.log(failed ? `\n${failed} von ${count} Oberflächentests fehlgeschlagen.` : `\nOK: ${count} Oberflächentests bestanden.`);
