@@ -445,7 +445,7 @@ test('Körper: Ebenen-Regler wechselt zu Faszien und Nerven, Nerv führt zum Mus
 test('Körper: Dehnübung öffnet das passende Video erst nach dem Klick', async () => {
   const page = await open(`?demo=1&now=${NOW}&view=body`), asked = [];
   await page.route(/youtube/, r => { asked.push(r.request().url()); r.fulfill({ contentType: 'text/html', body: '<p>Video</p>' }); });
-  await page.locator('.bl[data-group="wade"]').click(); await page.locator('#bodyCard [data-v="dehnen"]').click();
+  await page.locator('.bl[data-group="wade"]').click(); await page.locator('#bodyCard .seg [data-v="dehnen"]').click();
   ok(await page.locator('#bodyCard .ex').count() >= 3, 'mehrere Übungen'); eq(asked, [], 'vor dem Klick keine Verbindung');
   const id = await page.locator('#bodyCard .ex').first().getAttribute('data-id');
   await page.locator('#bodyCard .ex').first().click(); await page.locator('#vid iframe').waitFor();

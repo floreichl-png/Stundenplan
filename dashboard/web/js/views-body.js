@@ -287,7 +287,7 @@ const redraw = () => api.render();
 function select(group, part, o = {}) {
   const changed = group !== S.group;
   S.group = group; S.part = part || '';
-  if (kindOf(group) !== active()) S.layer = stopOf(kindOf(group));
+  if (changed || kindOf(group) !== active()) S.layer = stopOf(kindOf(group)); // neue Auswahl immer ganz zeigen, auch aus einer Zwischenstellung
   if (changed) { S.pain = 0; S.side = ''; if (!o.tab) S.tab = 'info'; }
   if (o.tab) S.tab = o.tab;
   if ($('holoTip')) $('holoTip').hidden = true;
