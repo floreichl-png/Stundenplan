@@ -339,10 +339,16 @@ test('Startseite: Tastatur verschiebt und ändert die Breite, Kacheln überlappe
     await page.locator('[data-action="w-templates"]').first().click();
     await page.locator(`[data-action="w-template"][data-v="${v}"]`).click();
     for (const width of [1280, 1000, 700]) {
-      await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(250);
-      const check = () => page.evaluate(() => { const r = [...document.querySelectorAll('.w')].map(e => ({ id: e.dataset.w, r: e._r })), g = document.querySelector('.home-grid').clientWidth, out = []; for (const a of r) { if (a.r.x < 0 || a.r.x + a.r.w > g + 1) out.push(a.id + ' ragt hinaus'); for (const b of r) if (a.id < b.id && a.r.x < b.r.x + b.r.w - 1 && b.r.x < a.r.x + a.r.w - 1 && a.r.y < b.r.y + b.r.h - 1 && b.r.y < a.r.y + a.r.h - 1) out.push(a.id + ' über ' + b.id); } return out; });
-      let bad = await check();
-      for (let i = 0; i < 15 && bad.length; i++) { await page.waitForTimeout(200); bad = await check(); } // Fenstergröße setzt sich verzögert durch
+      await page.setViewportSize({ width, height: 800 });
+      // Die Kacheln passen sich beim Zeichnen an. Ohne Grafikkarte und mit Hologramm-Tests daneben kommt manchmal sekundenlang
+      // kein Bild: deshalb Bilder zählen statt Sekunden. Nach höchstens 12 Bildern muss alles sitzen.
+      const bad = await page.evaluate(async () => {
+        const check = () => { const r = [...document.querySelectorAll('.w')].map(e => ({ id: e.dataset.w, r: e._r })), g = document.querySelector('.home-grid').clientWidth, out = []; for (const a of r) { if (a.r.x < 0 || a.r.x + a.r.w > g + 1) out.push(a.id + ' ragt hinaus'); for (const b of r) if (a.id < b.id && a.r.x < b.r.x + b.r.w - 1 && b.r.x < a.r.x + a.r.w - 1 && a.r.y < b.r.y + b.r.h - 1 && b.r.y < a.r.y + a.r.h - 1) out.push(a.id + ' über ' + b.id); } return out; };
+        const shot = () => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('30 s lang kein Bild gezeichnet')), 30000); requestAnimationFrame(() => { clearTimeout(t); ok(); }); });
+        for (let i = 0; i < 4; i++) await shot();
+        for (let i = 0; i < 8 && check().length; i++) await shot();
+        return check();
+      });
       eq(bad, [], v + ' bei ' + width);
     }
   }

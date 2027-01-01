@@ -94,6 +94,7 @@ test('tt: Stunden eines Tages mit Art', () => {
   eq(mon[0].teacher, 'Müller'); eq(mon[0].room, 'R204');
   eq(mon[2].room, 'B07'); eq(mon[2].changes, ['Raumänderung: A12 → B07']);
   eq(tt.units(mon[0]), 2, 'Doppelstunde'); eq(tt.units(mon[3]), 1);
+  eq(tt.totalUnits(mon), 4, 'Summe ohne Entfall'); eq(tt.totalUnits([]), 0);
 });
 test('tt: Vertretung, Hinweise und Info', () => {
   const sport = tt.lessonsOn(T, '2026-12-15').find(l => l.subject === 'Sport');
@@ -126,7 +127,7 @@ test('tt: Pause, vor und nach der Schule', () => {
   const b = tt.nowNext(T, at(2026, 12, 14, 7, 0));
   eq([b.state, b.next.subject, b.minutesUntil], ['before', 'Mathe', 45]);
   const a = tt.nowNext(T, at(2026, 12, 14, 13, 0));
-  eq([a.state, a.nextDay.key, a.nextDay.first.subject, a.nextDay.count], ['after', '2026-12-15', 'Physik', 2]);
+  eq([a.state, a.nextDay.key, a.nextDay.first.subject, a.nextDay.count], ['after', '2026-12-15', 'Physik', 3], 'Stunden wie in der Wochenübersicht');
 });
 test('tt: freier Tag zeigt den nächsten Schultag', () => {
   const f = tt.nowNext(T, at(2026, 12, 19, 10, 0));
