@@ -77,6 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         return selftest != nil
     }
 
+    /// Fenster zu: ein laufendes Übungsvideo beenden, sonst spielt der Ton weiter.
+    func windowWillClose(_ notification: Notification) {
+        web?.webView.evaluateJavaScript("document.getElementById('vid') && DF.ui.closeModal()", completionHandler: nil)
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { showWindow() }
         return true

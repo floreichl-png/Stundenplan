@@ -416,7 +416,43 @@ test('Körper: Klick ins Hologramm wählt Gruppe, zweiter Klick den Muskel', asy
   await page.mouse.click(q[0], q[1]);
   eq(await page.evaluate(() => [DF.bodyView.state.group, DF.bodyView.state.part]), ['hamstrings', q[2]], 'zweiter Klick: Muskel');
   const px = await page.evaluate(() => { const H = DF.bodyView.holo; H.flyTo({ yaw: 0 }, 0); return DF.bodyParts.PARTS.length && H.items.length; });
-  ok(px > 150, 'Modell vollständig: ' + px);
+  ok(px > 280, 'Modell vollständig: ' + px);
+  // In der Nerven-Ebene trifft derselbe Klick Nerven statt Muskeln
+  eq(await page.evaluate(() => { DF.bodyView.back(); DF.bodyView.back(); DF.bodyView.setLayer(2); const H = DF.bodyView.holo, c = document.querySelector('canvas.holo'); H.home(0); let n = 0, other = 0; for (let j = 0.1; j < 0.8; j += 0.02) for (let i = 0.3; i < 0.9; i += 0.01) { const a = H.pickAt(i * c.clientWidth, j * c.clientHeight); if (a) a.kind === 'nerve' ? n++ : other++; } return [n > 20, other]; }), [true, 0], 'Nerven anklickbar');
+  await done(page);
+});
+
+test('Körper: Ebenen-Regler wechselt zu Faszien und Nerven, Nerv führt zum Muskel', async () => {
+  const page = await open(`?demo=1&now=${NOW}&view=body`);
+  const layer = () => page.evaluate(() => DF.bodyView.state.layer), list = () => page.locator('#bodyList').innerText();
+  await page.locator('[data-action="body-depth"][data-v="2"]').click();
+  eq(await layer(), 2); ok((await list()).includes('Ischiasnerv'), 'Nervenliste');
+  await page.locator('#bodyLayer').focus(); await page.keyboard.press('ArrowLeft'); eq(await layer(), 1, 'Pfeiltaste');
+  await page.keyboard.press('ArrowLeft'); eq(await layer(), 0); ok((await list()).includes('Plantarfaszie'), 'Faszienliste');
+  const b = await page.locator('#bodyLayer').boundingBox(); // ziehen: dazwischen bleibt stehen, nahe der Raste rastet es ein
+  await page.mouse.move(b.x + 11, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width * 0.74, b.y + b.height / 2, { steps: 6 }); await page.mouse.up();
+  const mid = await layer(); ok(mid > 1.3 && mid < 1.7, 'Zwischenstellung: ' + mid);
+  ok((await page.locator('#bodyLayer').getAttribute('aria-valuetext')).includes('Zwischen Muskeln und Nerven'));
+  await page.fill('#bodyQ', 'ischias'); await page.locator('.bl[data-group="n_ischiadicus"]').click();
+  eq(await layer(), 2, 'Auswahl schaltet die Ebene um');
+  const card = page.locator('#bodyCard'); ok(/Gibt Befehle an[\s\S]*Zum Arzt, wenn/.test(await card.innerText()), 'Nervenkarte');
+  await card.locator('[data-v="studien"]').click(); ok((await card.innerText()).includes('Andrade 2020'), 'Studien');
+  await card.locator('[data-v="info"]').click(); await card.locator('[data-action="body-goto"][data-part="semitend"]').click();
+  eq(await page.evaluate(() => [DF.bodyView.state.layer, DF.bodyView.state.group, DF.bodyView.state.part]), [1, 'hamstrings', 'semitend'], 'Sprung zum Muskel');
+  await done(page);
+});
+
+test('Körper: Dehnübung öffnet das passende Video erst nach dem Klick', async () => {
+  const page = await open(`?demo=1&now=${NOW}&view=body`), asked = [];
+  await page.route(/youtube/, r => { asked.push(r.request().url()); r.fulfill({ contentType: 'text/html', body: '<p>Video</p>' }); });
+  await page.locator('.bl[data-group="wade"]').click(); await page.locator('#bodyCard .seg [data-v="dehnen"]').click();
+  ok(await page.locator('#bodyCard .ex').count() >= 3, 'mehrere Übungen'); eq(asked, [], 'vor dem Klick keine Verbindung');
+  const id = await page.locator('#bodyCard .ex').first().getAttribute('data-id');
+  await page.locator('#bodyCard .ex').first().click(); await page.locator('#vid iframe').waitFor();
+  ok((await page.locator('#vid iframe').getAttribute('src')).startsWith('https://www.youtube-nocookie.com/embed/' + await page.evaluate(i => DF.stretches.EX[i].vid, id)), 'richtiges Video');
+  ok(/Wie oft\?[\s\S]*So fühlt es sich richtig an/.test(await page.locator('#modal').innerText()), 'Schritte daneben');
+  await page.keyboard.press('Escape'); eq(await page.locator('#vid').count(), 0, 'Esc schließt das Video');
+  eq(await page.evaluate(() => DF.bodyView.state.group), 'wade', 'Auswahl bleibt');
   await done(page);
 });
 

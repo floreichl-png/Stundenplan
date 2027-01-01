@@ -15,6 +15,7 @@ const { MeshoptDecoder, MeshoptSimplifier } = await import(pathToFileURL(path.jo
 await MeshoptDecoder.ready; await MeshoptSimplifier.ready;
 const REL = path.join(mods, '@authorod/svitylo-3d-anatomy-data/releases/1.2.0');
 const { PARTS } = createRequire(import.meta.url)('../web/js/body-parts.js');
+const { PARTS: LAYERS } = createRequire(import.meta.url)('../web/js/body-layers.js');
 const manifest = JSON.parse(fs.readFileSync(path.join(REL, 'manifest.json'), 'utf8'));
 const structs = new Map(manifest.structures.filter(s => s.meshes).map(s => [s.id.split('.').pop() + '@' + s.system, s]));
 
@@ -54,6 +55,13 @@ function triangles(meshIndex) {
   return list.map(i => [c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]]);
 }
 
+/** Alle Ecken eines Teils. Linke Teile („…_l“) sind in der Quelle gespiegelt, ihre Flächen zeigen nach innen: Reihenfolge umdrehen. */
+function cornersOf(st) {
+  const list = st.meshes.flatMap(triangles);
+  if (/_l$/.test(st.id)) for (let i = 0; i < list.length; i += 3) [list[i + 1], list[i + 2]] = [list[i + 2], list[i + 1]];
+  return list;
+}
+
 /* ---------- Teile vereinfachen ---------- */
 function build(corners, ratio, error) {
   const map = new Map(), pos = [], idx = [];
@@ -88,7 +96,7 @@ function build(corners, ratio, error) {
   return { pos: outP, nor: outN, idx: outI };
 }
 
-const chunks = [], stats = { muscle: 0, bone: 0, skin: 0 };
+const chunks = [], stats = { muscle: 0, nerve: 0, fascia: 0, bone: 0, skin: 0 };
 function add(kind, corners, ratio, error, meta) {
   const m = build(corners, ratio, error);
   if (!m.idx.length) throw new Error('leer: ' + JSON.stringify(meta));
@@ -101,9 +109,23 @@ for (const p of PARTS) for (const side of p.mid ? [''] : ['l', 'r']) {
   for (const s of p.src) {
     const st = structs.get((side ? s + '_' + side : s) + '@muscular');
     if (!st) { missing.push(s + '_' + side); continue; }
-    for (const m of st.meshes) for (const t of triangles(m)) corners.push(t);
+    for (const t of cornersOf(st)) corners.push(t);
   }
-  add('muscle', corners, 0.32, 0.0008, { part: p.index, side });
+  add('muscle', corners, 0.32, 0.0008, { key: p.key, side });
+}
+// Nerven und Faszien: „/…/“ = alle passenden Namen, „name@system“ = aus einem anderen System, sonst mit Seitenkürzel
+for (const p of LAYERS) for (const side of p.mid ? [''] : ['l', 'r']) {
+  const sys = p.layer === 'nerve' ? 'nervous' : 'muscular', corners = [];
+  for (const s of p.src) {
+    const [name, from = sys] = s.split('@');
+    const found = s[0] === '/' ? [...structs].filter(([k]) => k.endsWith('@' + sys) && new RegExp(s.slice(1, -1)).test(k.split('@')[0])).map(x => x[1])
+      : [structs.get((side ? name + '_' + side : name) + '@' + from) || (side === 'r' && structs.get(name + '@' + from))].filter(Boolean);
+    if (!found.length) { missing.push(name + '_' + side); continue; }
+    for (const st of found) for (const t of cornersOf(st)) corners.push(t);
+  }
+  // Nerven sind dünn: kleinere Abweichung erlaubt, sonst werden sie eckig. Das Großhirn ist dicht und verträgt mehr.
+  const big = corners.length > 60000;
+  add(p.layer, corners, p.layer === 'fascia' ? 0.6 : big ? 0.24 : 0.6, p.layer === 'fascia' ? 0.0006 : big ? 0.0012 : 0.0003, { key: p.key, side });
 }
 if (missing.length) throw new Error('Nicht gefunden: ' + missing.join(', '));
 const skipSkin = /hair|eyelash|nail|perionyx|urogenital|anal_region/;
@@ -112,10 +134,10 @@ for (const s of manifest.structures) {
   if (!s.meshes || !['skeletal', 'regions'].includes(s.system)) continue;
   const bone = s.system === 'skeletal';
   if ((bone ? skipBone : skipSkin).test(s.id) && !/costal_cartilage/.test(s.id)) continue;
-  (bone ? (globalThis.bones ||= []) : (globalThis.skin ||= [])).push(...s.meshes);
+  (bone ? (globalThis.bones ||= []) : (globalThis.skin ||= [])).push(s);
 }
-for (const m of globalThis.bones) { const c = triangles(m); if (c.length) add('bone', c, 0.3, 0.0008, { part: -1, side: '' }); }
-{ let c = []; for (const m of globalThis.skin) c = c.concat(triangles(m)); add('skin', c, 0.55, 0.0008, { part: -2, side: '' }); }
+for (const s of globalThis.bones) { const c = cornersOf(s); if (c.length) add('bone', c, 0.3, 0.0008, { key: '', side: '' }); }
+{ let c = []; for (const s of globalThis.skin) c = c.concat(cornersOf(s)); add('skin', c, 0.55, 0.0008, { key: '', side: '' }); }
 
 /* ---------- Schreiben ---------- */
 const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
@@ -125,10 +147,10 @@ const nv = chunks.reduce((a, c) => a + c.pos.length / 3, 0), ni = chunks.reduce(
 const buf = Buffer.alloc(nv * 12 + ni * 4);
 const items = [], ranges = {};
 let v0 = 0, i0 = 0, id = 0;
-for (const kind of ['bone', 'muscle', 'skin']) {
+for (const kind of ['bone', 'muscle', 'nerve', 'fascia', 'skin']) {
   const start = i0;
   for (const c of chunks.filter(x => x.kind === kind)) {
-    const n = c.pos.length / 3, myId = kind === 'muscle' ? ++id : 0, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    const n = c.pos.length / 3, myId = c.key ? ++id : 0, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (let i = 0; i < n; i++) {
       const o = (v0 + i) * 12;
       for (let k = 0; k < 3; k++) {
@@ -140,7 +162,7 @@ for (const kind of ['bone', 'muscle', 'skin']) {
       buf.writeUInt16LE(myId, o + 6);
     }
     for (let i = 0; i < c.idx.length; i++) buf.writeUInt32LE(v0 + c.idx[i], nv * 12 + (i0 + i) * 4);
-    if (myId) items.push([PARTS[c.part].key, c.side, ...lo.concat(hi).map(x => +x.toFixed(4))]);
+    if (myId) items.push([c.key, c.side, ...lo.concat(hi).map(x => +x.toFixed(4))]);
     v0 += n; i0 += c.idx.length;
   }
   ranges[kind] = [start, i0 - start];
