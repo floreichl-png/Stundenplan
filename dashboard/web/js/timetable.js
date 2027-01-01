@@ -63,6 +63,8 @@ function build(lessonsCal, examsCal) {
 function lessonsOn(T, key) { return T.lessons.filter(l => l.date === key); }
 function units(l) { return Math.max(1, Math.round(minutes(l.start, l.end) / 45)); }
 function active(list) { return list.filter(l => l.kind !== 'cancelled'); }
+/** Schulstunden (à 45 min) einer Liste, ohne Entfall: eine Doppelstunde zählt zwei. */
+function totalUnits(list) { return active(list).reduce((a, l) => a + units(l), 0); }
 
 /** Was ist gerade? state: during | break | before | after | free */
 function nowNext(T, now) {
@@ -79,7 +81,7 @@ function nowNext(T, now) {
     return { ...base, state: started ? 'break' : 'before', minutesUntil: Math.ceil(minutes(now, next.start)) };
   }
   const later = T.lessons.find(l => l.date > key && l.kind !== 'cancelled');
-  const nextDay = later ? { key: later.date, first: later, count: active(lessonsOn(T, later.date)).length } : null;
+  const nextDay = later ? { key: later.date, first: later, count: totalUnits(lessonsOn(T, later.date)) } : null;
   return { ...base, state: today.length ? 'after' : 'free', nextDay };
 }
 
@@ -89,7 +91,7 @@ function weekDays(T, mondayKey) {
     const key = addDays(mondayKey, i), lessons = lessonsOn(T, key);
     return {
       key, lessons,
-      units: active(lessons).reduce((a, l) => a + units(l), 0),
+      units: totalUnits(lessons),
       cancelled: lessons.filter(l => l.kind === 'cancelled').length,
       changed: lessons.filter(l => l.kind === 'changed').length,
       exams: T.exams.filter(x => x.date === key)
@@ -148,7 +150,7 @@ function breakAhead(T, now) {
   return null;
 }
 
-const api = { build, dateKey, addDays, weekday, mondayOf, daysBetween, lessonsOn, units, nowNext, weekDays, weekProgress, upcomingExams, breakAhead };
+const api = { build, dateKey, addDays, weekday, mondayOf, daysBetween, lessonsOn, units, totalUnits, nowNext, weekDays, weekProgress, upcomingExams, breakAhead };
 root.DF = root.DF || {};
 root.DF.tt = api;
 if (typeof module !== 'undefined') module.exports = api;

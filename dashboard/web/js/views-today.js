@@ -105,7 +105,7 @@ function restOfDay(ctx, n) {
   const left = DF.tt.lessonsOn(ctx.T, ctx.today).filter(l => l.kind !== 'cancelled' && l.start > ctx.now && l !== n.next);
   const end = n.lastEnd ? time(n.lastEnd) : '';
   if (!left.length) return end ? `Danach frei · Schluss um <b>${end}</b>` : '';
-  return `Danach noch ${plural(left.length, 'Stunde', 'Stunden')} · Schluss um <b>${end}</b>`;
+  return `Danach noch ${plural(DF.tt.totalUnits(left), 'Stunde', 'Stunden')} · Schluss um <b>${end}</b>`;
 }
 V.hero = function (ctx) {
   const T = ctx.T;
