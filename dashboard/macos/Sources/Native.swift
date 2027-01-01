@@ -1,5 +1,5 @@
 // DayFlow – was die Web-Oberfläche vom Mac braucht: Kalender laden (ohne CORS), Sicherungen,
-// Menüleiste, Erinnerungen, Dateien speichern, Links öffnen. Aufgerufen über die Brücke "native".
+// Menüleiste, Erinnerungen, Dateien speichern, Links öffnen, Übungsvideos. Aufgerufen über die Brücke "native".
 
 import AppKit
 import UserNotifications
@@ -7,12 +7,14 @@ import UserNotifications
 @MainActor
 final class Bridge {
     weak var controller: WebController?
+    private let video = VideoPane()
 
     typealias Reply = (Any?, String?) -> Void
 
     func handle(_ cmd: String, _ data: [String: Any], reply: @escaping Reply) {
         switch cmd {
         case "ready":
+            video.close()
             controller?.markReady()
             controller?.app?.selftest?.pageReady()
             reply(true, nil)
@@ -46,6 +48,20 @@ final class Bridge {
                 _ = NSWorkspace.shared.open(url)
             }
             reply(true, nil)
+        case "video":
+            // Im Selbsttest bleibt die App ohne Internet
+            guard let web = controller?.webView, controller?.app?.selftest == nil,
+                  video.open(id: data["id"] as? String ?? "", rect: data["rect"] as? [String: Any] ?? [:], over: web) else {
+                reply(nil, "Das Video lässt sich nicht öffnen.")
+                return
+            }
+            reply(true, nil)
+        case "videoFrame":
+            video.place(data["rect"] as? [String: Any] ?? [:])
+            reply(true, nil)
+        case "videoClose":
+            video.close()
+            reply(true, nil)
         case "saveFile":
             saveFile(name: data["name"] as? String ?? "DayFlow.json", text: data["text"] as? String ?? "", reply: reply)
         case "revealBackups":
@@ -68,7 +84,7 @@ final class Bridge {
             return
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("DayFlow/1.1 (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue("DayFlow/1.2 (macOS)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, response, error in
             let result = Bridge.decode(data, response, error)
             DispatchQueue.main.async { reply(result.text, result.problem) }

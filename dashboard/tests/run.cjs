@@ -472,6 +472,9 @@ test('native: Menüleiste ein- und ausblenden wird an die Mac-App gemeldet', () 
 const layout = require(path.join(WEB, 'js', 'layout.js'));
 const info = require(path.join(WEB, 'js', 'body-info.js'));
 const parts = require(path.join(WEB, 'js', 'body-parts.js'));
+const layers = require(path.join(WEB, 'js', 'body-layers.js'));
+const studies = require(path.join(WEB, 'js', 'body-studies.js'));
+const moves = require(path.join(WEB, 'js', 'stretches.js'));
 
 test('layout: Reihe füllen, Lücken nutzen, Kanten bündig, nichts überlappt', () => {
   const p = layout.pack([{ id: 'a', w: 4, h: 500 }, { id: 'b', w: 8, h: 200 }, { id: 'c', w: 4, h: 280 }, { id: 'd', w: 12, h: 100 }], 16);
@@ -517,7 +520,39 @@ test('Körper: Modell passt zu den Muskeln', () => {
   eq(fs.statSync(path.join(dir, 'body.bin')).size, m.vertices * 12 + m.indices * 4);
   const keys = new Set(m.items.map(i => i[0]));
   for (const p of parts.PARTS) { ok(keys.has(p.key), p.key + ' fehlt im Modell'); const s = m.items.filter(i => i[0] === p.key).map(i => i[1]).sort(); eq(s, p.mid ? [''] : ['l', 'r'], p.key); }
-  ok(fs.readFileSync(path.join(dir, 'LIZENZ.md'), 'utf8').includes('CC BY-SA 4.0'));
+  for (const p of layers.PARTS) eq(m.items.filter(i => i[0] === p.key).map(i => i[1]).sort(), p.mid ? [''] : ['l', 'r'], p.key);
+  eq(m.items.length, [...parts.PARTS, ...layers.PARTS].reduce((n, p) => n + (p.mid ? 1 : 2), 0), 'nichts Unbekanntes im Modell');
+  ok(m.items.length < 512, 'Zustandstextur ist 512 breit'); eq(Object.keys(m.ranges), ['bone', 'muscle', 'nerve', 'fascia', 'skin']);
+  eq(Object.values(m.ranges).reduce((at, [from, n]) => { eq(from, at); return at + n; }, 0), m.indices, 'Bereiche lückenlos');
+  const lic = fs.readFileSync(path.join(dir, 'LIZENZ.md'), 'utf8'); for (const t of ['CC BY-SA 4.0', 'CC BY-SA 3.0', 'Winkler', 'Dundee']) ok(lic.includes(t), t + ' fehlt in LIZENZ.md');
+});
+test('Körper: Nerven und Faszien verweisen auf echte Muskeln, Übungen und Studien', () => {
+  for (const p of layers.PARTS) {
+    ok(p.key.startsWith(p.layer === 'nerve' ? 'n_' : 'f_') && !parts.byKey[p.key] && !info.GROUPS[p.key], p.key); ok(p.title && p.la && p.src.length && p.text.length > 30 && p.text.length < 330, p.key);
+    for (const k of p.muscles) ok(parts.byKey[k], p.key + ' → ' + k); for (const k of p.ex) ok(moves.EX[k], p.key + ' → ' + k); for (const k of p.st) ok(studies.STUDIES[k], p.key + ' → ' + k);
+    ok(layers.LAYER[p.layer].regions.some(r => r[1] === p.region), p.key + ' steht in keiner Liste'); ok(['front', 'back', 'side'].includes(p.view), p.key);
+    if (p.layer === 'nerve' || p.sign) ok(p.doctor || !p.sign || p.key === 'f_ruecken', p.key + ': Zeichen ohne Arzt-Hinweis');
+  }
+  for (const p of parts.PARTS) ok(layers.nervesOf(p.key).length || layers.MISSING[p.key] || ['linea', 'achilles', 'plantarfaszie'].includes(p.key), p.key + ' ohne Nerv und ohne Hinweis');
+  ok(/112/.test(layers.byKey.n_gehirn.doctor) && /112/.test(layers.byKey.n_ischiadicus.doctor) && /112/.test(layers.byKey.n_facialis.doctor), 'Notfallzeichen');
+});
+test('Mobility Coach: jede Muskelgruppe hat eine Übung mit Video, Schritten und Dosis', () => {
+  for (const g of Object.keys(info.GROUPS)) ok(moves.ofGroup(g).length, g + ' ohne Übung');
+  for (const e of Object.values(moves.EX)) {
+    ok(/^[A-Za-z0-9_-]{11}$/.test(e.vid) && /^\d+:\d\d$/.test(e.len) && e.ch, e.id + ' Video'); ok(e.steps.length >= 3 && e.dose && moves.KIND[e.kind] && Array.isArray(e.st), e.id);
+    for (const g of e.g) ok(info.GROUPS[g], e.id + ' → ' + g); for (const k of e.aim) ok(parts.byKey[k], e.id + ' → ' + k); for (const k of e.st) ok(studies.STUDIES[k], e.id + ' → ' + k);
+  }
+  for (const k of moves.BASE) ok(studies.STUDIES[k], k);
+});
+test('Studien: Stufe, Aussage und DOI vollständig, jede wird benutzt', () => {
+  const all = Object.values(studies.STUDIES), used = new Set([...layers.PARTS.flatMap(p => p.st), ...Object.values(moves.EX).flatMap(e => e.st), ...moves.BASE, ...Object.values(layers.LAYER).flatMap(l => l.base)]);
+  for (const s of all) { ok(studies.LEVEL[s.level] && / (19|20)\d\d$/.test(s.who) && s.kind && s.text.length > 30 && s.text.length < 330, s.id); ok(/^10\.\d{4,}\/\S+$/.test(s.doi), s.id + ' DOI'); ok(used.has(s.id), s.id + ' wird nirgends gezeigt'); }
+  eq(new Set(all.map(s => s.doi.toLowerCase())).size, all.length, 'keine doppelte DOI');
+});
+test('Videos: nur der datensparsame YouTube-Player ist erlaubt, App und Browser nutzen dieselbe Adresse', () => {
+  const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), swift = fs.readFileSync(path.join(__dirname, '..', 'macos', 'Sources', 'Video.swift'), 'utf8');
+  eq(html.match(/frame-src ([^;]*);/)[1], "'self' dayflow: https://www.youtube-nocookie.com");
+  ok(swift.includes(moves.embedUrl('\\(id)')), 'Adresse in Video.swift'); ok(!/youtube/.test(html.replace(/frame-src[^;]*;/, '')), 'nichts lädt ohne Klick');
 });
 test('Körper: Regeneration schont schmerzende Muskeln, Suche findet deutsch und lateinisch', () => {
   const r = info.recovery({ training: true, yesterdayTraining: true, log: { wade: { l: 3 } }, hour: 15 });

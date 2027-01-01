@@ -4,7 +4,7 @@
 const DF = root.DF, FF = root.FF;
 const { esc, toast, fly, modal, closeModal, modalOpen, confetti, tip, untip, pad } = DF.ui;
 
-const VERSION = '1.1';
+const VERSION = '1.2';
 const FOODFLOW_VERSION = '9.7';
 const CACHE_KEY = 'dayflow-cache';
 const STALE_MS = 10 * 60e3, REFRESH_MS = 30 * 60e3;

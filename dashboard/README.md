@@ -12,8 +12,12 @@ Serie, Abzeichen), die dich dranbleiben lassen, ohne zu drängeln.
 | ![Stundenplan](docs/screenshots/woche.png) | ![Ernährung](docs/screenshots/ernaehrung.png) |
 | **Erfolge** | **Heute im hellen Design** |
 | ![Erfolge](docs/screenshots/erfolge.png) | ![Hell](docs/screenshots/heute-hell.png) |
-| **3D-Körper: Muskel anklicken** | **Startseite anpassen** |
-| ![Körper](docs/screenshots/koerper.png) | ![Anpassen](docs/screenshots/anpassen.png) |
+| **3D-Körper: Muskel anklicken** | **Nerven: wer bewegt was?** |
+| ![Körper](docs/screenshots/koerper.png) | ![Nerven](docs/screenshots/koerper-nerven.png) |
+| **Regler: von Muskeln zu Nerven ziehen** | **Faszien** |
+| ![Regler](docs/screenshots/koerper-ziehen.png) | ![Faszien](docs/screenshots/koerper-faszien.png) |
+| **Startseite anpassen** | |
+| ![Anpassen](docs/screenshots/anpassen.png) | |
 
 Alle Bilder zeigen Beispieldaten (erfundener Stundenplan, erfundene Einträge).
 
@@ -32,6 +36,12 @@ Alle Bilder zeigen Beispieldaten (erfundener Stundenplan, erfundene Einträge).
   erklärt kurz die Gruppe, was sie zur Regeneration braucht und welche Schmerzbilder typisch
   sind. Die betroffene Stelle leuchtet im Modell. Schmerz lässt sich je Seite eintragen und
   erscheint auf der Startseite. Orientierung, keine Diagnose.
+- **Faszien, Muskeln, Nerven in einem Modell:** Mit dem Regler unten ziehst du von den Faszien über die
+  Muskeln bis zu den Nerven. Klickst du einen Nerv an, leuchten die Muskeln, die er bewegt. 36 Nerven
+  und 19 Faszien haben eine eigene Karte mit Aufgabe, Engstellen, Übungen und Studien.
+- **Mobility Coach:** 55 Übungen mit Video, mindestens eine je Muskelgruppe: Dehnen, Nervengleiter,
+  Rollen, Kräftigen, Atmen. Dazu Schritte, Dosis und wie es sich anfühlen soll. 62 Studien mit Link und
+  ehrlicher Einstufung, auch wenn ein Nutzen nicht belegt ist ([Übersicht](docs/KOERPER.md)).
 - **Startseite nach Wahl:** 17 Module zum Hinzufügen, Verschieben und Vergrößern, fünf Vorlagen.
 - **Erfolge:** XP, Level, Serie, Rekord, Abzeichen und ein Bild deiner letzten sechs Monate.
 - **Mac:** eigenes Fenster und Dock-Symbol, die nächste Stunde in der Menüleiste,
@@ -99,7 +109,8 @@ für neue. Mit der Tastatur: Tab zum Modul, Pfeiltasten verschieben, + und − �
 Entf löscht. *Rückgängig* nimmt jeden Schritt zurück. Notizen, Aufgaben und Einträge bleiben
 erhalten, auch wenn du ihr Modul entfernst.
 
-**Hologramm:** ziehen dreht, Mausrad oder zwei Finger zoomen, Umschalt und ziehen verschiebt.
+**Hologramm:** ziehen dreht, Mausrad oder zwei Finger zoomen, Umschalt und ziehen verschiebt. Der Regler
+wechselt zwischen Faszien, Muskeln und Nerven (auch mit den Pfeiltasten); dazwischen siehst du beides.
 
 Der Stundenplan wird beim Start, alle 30 Minuten und beim Zurückkehren ins Fenster
 aktualisiert (wenn er älter als 10 Minuten ist). Das Fenster zu schließen beendet DayFlow
@@ -133,7 +144,8 @@ Serie wird einfach neu gestartet.
 - Die Kalender-Adresse wird nur auf deinem Mac gespeichert, nie im Repository (es ist
   öffentlich).
 - Ins Netz geht DayFlow nur für den Stundenplan-Kalender und – wie FoodFlow bisher – beim
-  Barcode-Scan für Open Food Facts.
+  Barcode-Scan für Open Food Facts. Dehnvideos kommen von YouTube (Modus ohne Cookies vor dem Abspielen)
+  und laden erst, wenn du eines anklickst. Dann sieht YouTube, dass du es abspielst.
 
 ## Entfernen
 
@@ -151,7 +163,7 @@ bash Stundenplan/dashboard/macos/uninstall.sh --daten  # auch alle Daten lösche
 - **Oberflächentests im Browser:** `node dashboard/tests/ui.cjs` (braucht das npm-Paket
   `playwright`; Abhaken, Lernen, Tastenkürzel, eingebettetes FoodFlow, Einführung mit echtem
   Feed, Fehlermeldungen, Hell/Dunkel, Sicherung und Wiederherstellung, Module ziehen und in der
-  Größe ändern, Muskel im Hologramm anklicken). Nur ein Teil: `… ui.cjs Startseite`.
+  Größe ändern, Muskel und Nerv im Hologramm anklicken, Ebenen-Regler, Video nach Klick). Nur ein Teil: `… ui.cjs Startseite`.
 - **Im Browser ausprobieren:** `python3 -m http.server -d dashboard/web 4180`, dann
   <http://localhost:4180/?demo=1> öffnen. Weitere Parameter: `mode=light`,
   `now=2026-12-14T10:40`, `view=week|food|body|progress|settings`.
@@ -165,6 +177,8 @@ bash Stundenplan/dashboard/macos/uninstall.sh --daten  # auch alle Daten lösche
 - **3D-Modell neu bauen:** `node dashboard/tools/build_body.mjs <node_modules>` (braucht
   `meshoptimizer` und `@authorod/svitylo-3d-anatomy-data`), erzeugt `web/assets/body/`.
 - **Texte zu den Muskeln:** `web/js/body-info.js`, Zuordnung der Muskeln: `web/js/body-parts.js`.
+- **Nerven und Faszien:** `web/js/body-layers.js`, **Übungen und Videos:** `web/js/stretches.js`,
+  **Studien:** `web/js/body-studies.js`. Plan, Recherche und Grenzen: [docs/KOERPER.md](docs/KOERPER.md).
 - Aufbau und Entscheidungen: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Quellen und Lizenzen
@@ -172,6 +186,7 @@ bash Stundenplan/dashboard/macos/uninstall.sh --daten  # auch alle Daten lösche
 - **3D-Modell:** [Z-Anatomy](https://www.z-anatomy.com), aufbauend auf BodyParts3D
   (© The Database Center for Life Science). Bearbeitet, Lizenz
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.de), siehe
-  [LIZENZ.md](web/assets/body/LIZENZ.md).
+  [LIZENZ.md](web/assets/body/LIZENZ.md). Dort stehen auch die Quellen für Gehirn und weitere Teile.
+- **Übungsvideos:** gehören den jeweiligen YouTube-Kanälen. DayFlow bettet sie nur ein und nennt den Kanal.
 - **Schmerzbilder:** in Anlehnung an [gesundheitsinformation.de](https://www.gesundheitsinformation.de)
   (IQWiG). Einzelne Studien sind in der App unter „Woher kommt das?“ genannt.

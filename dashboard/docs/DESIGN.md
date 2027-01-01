@@ -1,6 +1,6 @@
 # DayFlow – Design
 
-Stand: 30.12.2026 · Status: umgesetzt in Version 1.1 (Anleitung: [README](../README.md))
+Stand: 01.01.2027 · Status: umgesetzt in Version 1.2 (Anleitung: [README](../README.md))
 
 ## Worum es geht
 
@@ -76,6 +76,8 @@ web/
 ├─ js/food.js       FoodFlow-Zustand lesen, Abhaken, Design (ohne DOM)
 ├─ js/layout.js     Module der Startseite: Liste, Vorlagen, Anordnung im 12er-Raster (ohne DOM)
 ├─ js/body-parts.js, js/body-info.js  Muskeln und Texte (ohne DOM)
+├─ js/body-layers.js  Nerven und Faszien mit Texten (ohne DOM)
+├─ js/stretches.js, js/body-studies.js  Übungen mit Video, Studien mit DOI (ohne DOM)
 ├─ js/body3d.js     Hologramm (WebGL 2, ohne Bibliothek)
 ├─ js/home.js, js/widgets.js  Startseite zeichnen, ziehen, Größe ändern; zusätzliche Module
 ├─ js/store.js      eigener Zustand `dayflow-v1`
@@ -139,13 +141,16 @@ web/
 - Wer von 1.0 kommt, erhält die Standardvorlage mit allen bisherigen Karten.
 
 ### Körper
-- Modell aus Z-Anatomy, vereinfacht auf rund 470.000 Dreiecke in einer Datei (8,5 MB). Jeder Punkt
+- Modell aus Z-Anatomy, vereinfacht in einer Datei (11,8 MB, 289 Teile: Knochen, Muskeln, Nerven, Faszien, Haut). Jeder Punkt
   trägt die Nummer seines Muskels, eine kleine Textur hält Auswahl, Schmerz und Sichtbarkeit.
   So genügt ein Zeichenaufruf je Ebene, und ein Klick liest die Nummer aus einem unsichtbaren Bild.
 - Eine einzige Leinwand wandert zwischen Ansicht und Kachel. Unsichtbar steht sie still.
 - Ohne WebGL 2 bleiben Liste, Texte und Schmerz-Notiz nutzbar.
 - Texte beschreiben und ordnen ein: keine Diagnose, keine Trainingsfreigabe, Warnzeichen mit klarer
   Empfehlung. Studien werden mit Beweislage genannt; ohne eigene Studie steht das dabei.
+- Ein Regler führt von Faszien über Muskeln zu Nerven. Dazwischen wandert eine Schnittkante vom Kopf zu den
+  Füßen: So bleibt immer klar, was zu welcher Ebene gehört. Einzelheiten: [KOERPER.md](KOERPER.md).
+- Videos laufen auf dem Mac in einem eigenen Player ohne gespeicherte Cookies, getrennt von den App-Daten.
 
 ### Gestaltung
 - Übernimmt das Farbsystem von FoodFlow (Original, Küste, Beere; dunkel und hell),
@@ -173,7 +178,7 @@ web/
   stellt bei leerem Speicher automatisch wieder her.
 - Export/Import (beides zusammen) in den Einstellungen.
 - Netzwerk: nur der Stundenplan-Feed und – wie bisher in FoodFlow – Open Food Facts
-  beim Barcode-Scan.
+  beim Barcode-Scan. Dehnvideos laden nur nach einem Klick von `youtube-nocookie.com`.
 
 ### Installation
 - `dashboard/macos/install.sh`: baut mit `swiftc` (Xcode Command Line Tools), signiert
@@ -196,5 +201,5 @@ web/
 
 ## Erweiterung (nächste Module)
 Jedes Modul ist eine Ansicht plus optional eine Karte auf „Heute“ und Quests für die
-Gamification. Vorgesehen: Mobility Coach (vorhandene `Mobility-System.html`), Trainingsplan
+Gamification. Der Mobility Coach ist seit 1.2 Teil von „Körper“. Vorgesehen: Trainingsplan
 (Vereinsplan + Einheiten A/B), Kalender (weitere ICS-Feeds oder Apple Kalender).

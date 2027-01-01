@@ -1,11 +1,13 @@
 /* DayFlow · 3D-Hologramm des Körpers (WebGL 2, ohne Bibliothek).
-   Zeichnet Skelett, Muskeln und Haut aus assets/body, lässt sich drehen, zoomen und anklicken.
+   Zeichnet Skelett, Muskeln, Nerven, Faszien und Haut aus assets/body, lässt sich drehen, zoomen und anklicken.
+   Ebene: H.layer von 0 (Faszien) über 1 (Muskeln) bis 2 (Nerven), stufenlos. Dazwischen wandert eine Schnittkante vom Kopf zu den Füßen: oben die tiefere, unten die äußere Lage.
    Eine Instanz je Leinwand: `DF.body3d.create(canvas, { mini, onHover, onPick })`. */
 (function (root) {
 'use strict';
 const DF = root.DF = root.DF || {};
 const DIR = 'assets/body/';
-const FOV = 0.5, TAU = Math.PI * 2;
+const FOV = 0.5, TAU = Math.PI * 2, IDS = 512; // IDS = Platz für Kennungen in der Zustandstextur
+const kindAt = l => (l < 0.5 ? 'fascia' : l > 1.5 ? 'nerve' : 'muscle');
 let loading = null;
 
 /** Modell einmal laden, alle Ansichten teilen es. */
@@ -37,26 +39,39 @@ function lookAt(eye, target) {
 }
 
 /* ---------- Schattierer ---------- */
+/* Leuchtendes wird addiert. Deckkraft = hellster Farbwert, sonst verschluckt der Browser das Licht über der leeren Bühne. */
+const GLOW = 'vec4 glow(vec3 c){ return vec4(c, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0)); }\n';
 const VS = `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec3 aPos; layout(location=1) in uint aId; layout(location=2) in vec3 aNor;
-uniform mat4 uVP; uniform vec3 uMin, uSize; uniform sampler2D uState; uniform int uPass;
+uniform mat4 uVP; uniform vec3 uMin, uSize, uEye; uniform sampler2D uState; uniform int uPass; uniform float uGrow;
 out vec3 vPos, vNor; flat out vec4 vState; flat out uint vId;
 void main(){
-  vec3 p = uMin + aPos * uSize; vPos = p; vNor = aNor; vId = aId;
+  vec3 p = uMin + aPos * uSize + normalize(aNor) * uGrow; vPos = p; vNor = aNor; vId = aId;
   vState = texelFetch(uState, ivec2(int(aId), 0), 0);
   gl_Position = uVP * vec4(p, 1.0);
+  if (uPass >= 11) { vec4 q = uVP * vec4(p + normalize(uEye - p) * 0.005, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; } // Faszie gewinnt knapp gegen Knochen und Muskel, auf denen sie liegt
   // r: 0 = ausgeblendet, <0.5 = Geist, sonst fest
   bool ghost = vState.r < 0.5, hidden = vState.r < 0.1;
-  if ((uPass == 1 && ghost) || (uPass == 2 && (!ghost || hidden)) || (uPass == 4 && ghost) || (uPass == 6 && (!ghost || hidden)) || (uPass == 5 && vState.g < 0.5)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if ((uPass == 1 && ghost) || (uPass == 2 && (!ghost || hidden)) || (uPass == 4 && ghost) || (uPass == 6 && (!ghost || hidden)) || (uPass == 5 && vState.g < 0.5) || (uPass >= 11 && ghost)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 const FS = `#version 300 es
 precision highp float; precision highp int;
 in vec3 vPos, vNor; flat in vec4 vState; flat in uint vId;
-uniform vec3 uKey, uEye, uHolo, uAccent, uPain, uDeep; uniform int uPass; uniform float uTime, uSkin, uFocus;
+uniform vec3 uKey, uEye, uHolo, uAccent, uPain, uDeep, uNerve, uFascia; uniform int uPass; uniform float uTime, uSkin, uFocus, uCut, uAmt, uVeil;
 uniform vec4 uZone; // Schmerzzone: Achse, von, bis, Stärke
 out vec4 o;
+${GLOW}float grain(vec3 p){ // weiches Rauschen, 0 bis 1
+  return 0.5 + 0.25 * (sin(p.x * 61.0 + 2.1 * sin(p.y * 47.0 + p.z * 31.0)) + sin(p.y * 83.0 + 1.7 * sin(p.z * 59.0 - p.x * 37.0)));
+}
+float cutAt(float c){ return c * 1.12 - 0.06 - 0.97 * clamp(vPos.y / 1.75, 0.0, 1.0) - 0.03 * grain(vPos); } // über 0 = noch da
 void main(){
+  // uCut 1 = ganz da, 0 = weg. Die Kante leuchtet. Nerven und Röntgenbild (7 bis 10) füllen genau das Gegenstück.
+  float edge = 0.0, k = cutAt(uCut); bool inner = uPass >= 7 && uPass <= 10;
+  if (inner ? k >= 0.0 : k < 0.0) discard;
+  if (uCut < 0.999 && !inner) edge = smoothstep(0.016, 0.0, k);
+  float veil = uVeil > 0.0 && cutAt(uVeil) > 0.0 ? 1.0 : 0.0; // liegt hier noch Faszie darüber?
+  if (uPass == 11) { o = vec4(0.0); return; } // Faszie: nur Tiefe
   if (uPass == 4 || uPass == 6) { o = vec4(float(vId & 255u) / 255.0, float(vId >> 8u) / 255.0, 0.0, 1.0); return; }
   vec3 V = normalize(uEye - vPos), N = normalize(vNor);
   float nv = dot(N, V); if (nv < 0.0) { N = -N; nv = -nv; }
@@ -66,15 +81,36 @@ void main(){
   float d = fract(vPos.y * 0.42 - uTime * 0.09); float sweep = smoothstep(0.05, 0.0, abs(d - 0.5)) * 0.32;
   if (uPass == 0) { // Skelett
     vec3 c = mix(uDeep, uHolo, 0.24 + 0.4 * key) * (0.45 + 0.75 * key) + uHolo * rim * 0.42;
-    o = vec4(mix(c, uDeep, uFocus * 0.55) * line, 1.0); return;
+    o = vec4(mix(c, uDeep, max(uFocus * 0.55, veil * 0.5)) * line + uHolo * edge * 0.5, 1.0); return;
   }
-  if (uPass == 3) { float a = pow(1.0 - nv, 3.0) * 0.5 + 0.008 + sweep * 0.12; o = vec4(uHolo * a * uSkin * line, 1.0); return; }
-  float sel = step(0.5, vState.g), hot = vState.b, hover = vState.a;
+  if (uPass == 3) { float a = pow(1.0 - nv, 3.0) * 0.5 + 0.008 + sweep * 0.12; o = glow(uHolo * a * uSkin * uAmt * line); return; }
+  // g: über 0.5 = gewählt, um 0.4 = gehört zur Auswahl (zum Beispiel vom gewählten Nerv versorgt)
+  float sel = step(0.5, vState.g), link = step(0.3, vState.g) * (1.0 - sel), hot = vState.b, hover = vState.a, dim = vState.r < 0.5 ? 1.0 : 0.0;
+  if (uPass == 7 || uPass == 8) { // Röntgenblick auf Muskeln (7) und Knochen (8), wenn die Nerven dran sind
+    float a = pow(1.0 - nv, uPass == 8 ? 1.8 : 3.0) * (uPass == 8 ? 0.30 : 0.13) + 0.004, l = max(link, sel);
+    o = glow((mix(uHolo, uAccent, l) * a * (1.0 + l * 2.2) + uAccent * l * 0.05 + uPain * hot * (0.05 + a)) * uAmt * line); return;
+  }
+  if (uPass == 9 || uPass == 10) { // Nerven: Strang (9) und Schein (10), ein Impuls läuft nach unten
+    vec3 nc = mix(uNerve, uAccent, max(sel, link)); float live = 1.0 - dim * 0.78;
+    float run = fract(vPos.y * 1.3 + uTime * 0.42 + float(vId) * 0.381), pulse = smoothstep(0.90, 0.985, run) * (1.0 - smoothstep(0.985, 1.0, run));
+    if (uPass == 10) { o = glow(nc * pow(nv, 1.6) * (0.10 + 0.10 * max(sel, link) + 0.28 * pulse + 0.2 * hover) * live * uAmt); return; }
+    vec3 c = mix(uDeep, nc, 0.34 + 0.66 * key) * (0.72 + 0.35 * key) + nc * rim * 0.35 + mix(nc, vec3(1.0), 0.6) * pulse * 0.55 + nc * hover * 0.4;
+    o = vec4(mix(uDeep * 1.4, c, live), 1.0); return;
+  }
+  if (uPass == 12) { // Faszie: perlmuttfarbene Hülle mit feinem Fasergitter
+    vec3 fc = mix(uFascia, uAccent, max(sel, link * 0.7));
+    float a1 = vPos.y * 1700.0 + (vPos.x + vPos.z) * 1000.0, a2 = vPos.y * 1700.0 - (vPos.x + vPos.z) * 1000.0;
+    float fine = 1.0 - smoothstep(0.6, 2.4, fwidth(a1) + fwidth(a2)); // aus der Ferne ausblenden, sonst flimmert es
+    float weave = mix(0.5, max(pow(0.5 + 0.5 * sin(a1), 3.0), pow(0.5 + 0.5 * sin(a2), 3.0)), fine);
+    float sheen = pow(max(dot(N, normalize(V + uKey)), 0.0), 18.0);
+    vec3 c = mix(uDeep, fc, 0.30 + 0.70 * key) * (0.84 + 0.20 * weave) + fc * rim * 0.45 + vec3(1.0) * sheen * 0.22 + fc * sweep * 0.35 + fc * hover * 0.25;
+    o = vec4((c + fc * edge * 0.9) * line, min(0.96, 0.54 + 0.14 * weave + 0.34 * rim + 0.30 * sel + edge)); return;
+  }
   if (uPass == 2) { // Geist: nur Kontur
     float a = pow(1.0 - nv, 2.4) * 0.34 + 0.012;
-    o = vec4((uHolo * a + uPain * hot * (0.10 + a)) * (1.0 + hover * 1.4) * line, 1.0); return;
+    o = glow((mix(uHolo, uAccent, link) * a * (1.0 + link) + uPain * hot * (0.10 + a)) * (1.0 + hover * 1.4) * uAmt * line); return;
   }
-  vec3 tint = mix(uHolo, uAccent, sel);
+  vec3 tint = mix(uHolo, uAccent, max(sel, link * 0.3));
   float shade = 0.02 + 1.12 * pow(key, 2.1);
   vec3 c = mix(uDeep, tint, shade * (0.70 + 0.16 * sel)) + tint * rim * (0.50 + 0.15 * sel);
   c += tint * sweep * (0.25 + 0.75 * key);
@@ -87,7 +123,8 @@ void main(){
     c = mix(c, uPain * (0.45 + 0.8 * key) + vec3(1.0, 0.75, 0.55) * rim * 0.55, m * uZone.w * pulse);
   }
   c += tint * hover * (0.16 + 0.35 * rim);
-  if (uPass == 5) { o = vec4(tint * (rim * 0.55 + 0.16), 0.0); return; } // Auswahl scheint durch Knochen und Muskeln
+  if (uPass == 5) { o = glow(tint * (rim * 0.55 + 0.16)); return; } // Auswahl scheint durch Knochen und Muskeln
+  c = mix(c, uDeep, veil * 0.42) + uHolo * edge * 0.9; // unter den Faszien liegen die Muskeln im Schatten
   o = vec4(c * line, 1.0);
 }`;
 const FLOOR_VS = `#version 300 es
@@ -95,7 +132,7 @@ layout(location=0) in vec2 aP; uniform mat4 uVP; uniform float uR; uniform vec2 
 void main(){ vP = aP; gl_Position = uVP * vec4(aP.x * uR + uC.x, -0.004, aP.y * uR + uC.y, 1.0); }`;
 const FLOOR_FS = `#version 300 es
 precision highp float; in vec2 vP; uniform vec3 uHolo; uniform float uTime; out vec4 o;
-float ring(float r, float at, float w){ return smoothstep(w, 0.0, abs(r - at)); }
+${GLOW}float ring(float r, float at, float w){ return smoothstep(w, 0.0, abs(r - at)); }
 void main(){
   float r = length(vP), a = atan(vP.y, vP.x);
   float g = ring(r, 0.50, 0.008) * 0.9 + ring(r, 0.62, 0.004) * 0.6 + ring(r, 0.92, 0.006) * 0.35;
@@ -103,7 +140,7 @@ void main(){
   g += ring(r, 0.77, 0.03) * step(0.93, fract(a * 36.0 / 3.14159)) * 0.6;
   g += ring(r, fract(uTime * 0.11), 0.03) * (1.0 - fract(uTime * 0.11)) * 0.28;
   g += exp(-r * 4.2) * 0.32;
-  o = vec4(uHolo * g * smoothstep(1.0, 0.8, r), 1.0);
+  o = glow(uHolo * g * smoothstep(1.0, 0.8, r));
 }`;
 const DUST_VS = `#version 300 es
 layout(location=0) in vec4 aD; uniform mat4 uVP; uniform float uTime, uPx; out float vA;
@@ -111,7 +148,7 @@ void main(){ float y = fract(aD.y + uTime * aD.w * 0.02); float r = 0.18 + aD.z 
   gl_Position = uVP * vec4(cos(a) * r, y * 1.8, sin(a) * r + 0.02, 1.0); gl_PointSize = uPx * (0.6 + aD.w); vA = sin(y * 3.1416) * (0.2 + 0.5 * aD.w); }`;
 const DUST_FS = `#version 300 es
 precision highp float; in float vA; uniform vec3 uHolo; out vec4 o;
-void main(){ float d = length(gl_PointCoord - 0.5); o = vec4(uHolo * vA * smoothstep(0.5, 0.0, d), 1.0); }`;
+${GLOW}void main(){ float d = length(gl_PointCoord - 0.5); o = glow(uHolo * vA * smoothstep(0.5, 0.0, d)); }`;
 
 function program(gl, vs, fs) {
   const p = gl.createProgram();
@@ -142,7 +179,8 @@ function create(canvas, opts = {}) {
   const H = {
     ready: false, mini: !!opts.mini, meta: null, items: [], error: '',
     yaw: opts.yaw || 0.35, pitch: 0.06, dist: 4.1, target: [0, 0.87, 0],
-    skin: true, bones: true, deep: false, spin: !calm(), group: '', part: '', side: '', hover: 0, heat: {}, zone: null, inset: [0, 0]
+    skin: true, bones: true, deep: false, spin: !calm(), group: '', part: '', side: '', hover: 0, heat: {}, zone: null, inset: [0, 0, 0],
+    layer: 1, now: 1, links: null // layer = Ziel des Reglers, now = gezeichneter Stand, links = Schlüssel, die zur Auswahl gehören
   };
   const HOME = { dist: 4.1, target: [0, 0.87, 0] };
   let R = null, raf = 0, dirty = true, last = 0, time = 0, fly = null, pickDirty = true, state = null, colors = null, running = false, destroyed = false, onScreen = true, framed = '', idleAt = 0;
@@ -151,8 +189,12 @@ function create(canvas, opts = {}) {
     if (gl.isContextLost()) throw new Error('Grafik gerade nicht verfügbar');
     const { meta, buf } = model;
     H.meta = meta;
-    H.items = meta.items.map((it, i) => { const p = DF.bodyParts.byKey[it[0]]; return { id: i + 1, key: it[0], side: it[1], lo: it.slice(2, 5), hi: it.slice(5, 8), group: p.group, deep: p.deep, part: p }; });
-    state = new Uint8Array(256 * 4);
+    H.items = meta.items.map((it, i) => { const p = DF.bodyParts.byKey[it[0]] || DF.bodyLayers.byKey[it[0]]; return { id: i + 1, key: it[0], side: it[1], lo: it.slice(2, 5), hi: it.slice(5, 8), group: p.group, kind: p.layer || 'muscle', deep: p.deep, part: p }; });
+    { // Punkt auf der Oberfläche, der der Mitte am nächsten liegt: dort setzt die Linie zur Karte an
+      const P = new Uint16Array(buf, 0, meta.vertices * 6), size = meta.max.map((v, i) => v - meta.min[i]), best = H.items.map(() => 9);
+      for (let i = 0; i < P.length; i += 6) { const it = H.items[P[i + 3] - 1]; if (!it) continue; let d = 0; const q = [0, 1, 2].map(k => meta.min[k] + P[i + k] / 65535 * size[k]); for (let k = 0; k < 3; k++) d += (q[k] - (it.lo[k] + it.hi[k]) / 2) ** 2; if (d < best[it.id - 1]) { best[it.id - 1] = d; it.at = q; } }
+    }
+    state = new Uint8Array(IDS * 4);
     R = { main: program(gl, VS, FS), floor: program(gl, FLOOR_VS, FLOOR_FS), dust: program(gl, DUST_VS, DUST_FS) };
     R.vao = gl.createVertexArray(); gl.bindVertexArray(R.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, 0, meta.vertices * 12), gl.STATIC_DRAW);
@@ -170,14 +212,14 @@ function create(canvas, opts = {}) {
     gl.bindVertexArray(null);
     R.state = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, R.state);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, IDS, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     R.fbo = gl.createFramebuffer(); R.fboTex = gl.createTexture(); R.fboDepth = gl.createRenderbuffer(); R.fw = 0;
     H.ready = true; H.error = '';
     theme(); sync();
   }
   function theme() {
     const css = getComputedStyle(document.documentElement);
-    colors = { holo: rgb(css.getPropertyValue('--holo'), '7fdcff'), accent: rgb(css.getPropertyValue('--holo-sel'), 'd0ef91'), pain: rgb(css.getPropertyValue('--holo-pain'), 'ff6a4d'), deep: rgb(css.getPropertyValue('--holo-deep'), '071a24') };
+    colors = { holo: rgb(css.getPropertyValue('--holo'), '7fdcff'), accent: rgb(css.getPropertyValue('--holo-sel'), 'd0ef91'), pain: rgb(css.getPropertyValue('--holo-pain'), 'ff6a4d'), deep: rgb(css.getPropertyValue('--holo-deep'), '071a24'), nerve: rgb(css.getPropertyValue('--holo-nerve'), 'ffc94d'), fascia: rgb(css.getPropertyValue('--holo-fascia'), 'e8ded2') };
     invalidate();
   }
 
@@ -187,18 +229,18 @@ function create(canvas, opts = {}) {
     if (!H.ready) return;
     for (const it of H.items) {
       const o = it.id * 4, inGroup = !!H.group && it.group === H.group && sideOk(it);
-      const sel = inGroup && (!H.part || H.part === it.key);
+      const sel = inGroup && (!H.part || H.part === it.key), link = !inGroup && !!H.links && H.links.has(it.key) && sideOk(it);
       let r = 255;
-      if (H.group) r = inGroup ? 255 : 90; else if (H.deep && !it.deep) r = 90;
+      if (H.group) r = inGroup || link ? 255 : 90; else if (H.deep && !it.deep && it.kind !== 'nerve') r = 90;
       // Oberflächliche Muskeln der Gruppe zurücknehmen, damit ein gewählter tiefer Muskel sichtbar ist
       if (inGroup && H.part && !sel && !it.deep && DF.bodyParts.byKey[H.part].deep) r = 90;
       state[o] = r;
-      state[o + 1] = sel ? (H.zone && H.zone.keys && !H.part && !H.zone.keys.includes(it.key) ? 190 : 255) : 0;
+      state[o + 1] = sel ? (H.zone && H.zone.keys && !H.part && !H.zone.keys.includes(it.key) ? 190 : 255) : link ? 100 : 0;
       state[o + 2] = Math.round(255 * Math.min(1, heatOf(it) / 3));
       state[o + 3] = it.id === H.hover || (H.hover && !H.group && hoverMate(it)) ? 255 : 0;
     }
     gl.bindTexture(gl.TEXTURE_2D, R.state);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, state);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, IDS, 1, gl.RGBA, gl.UNSIGNED_BYTE, state);
     pickDirty = true; invalidate();
   }
   function heatOf(it) { const h = H.heat[it.group]; if (!h) return 0; return it.side === 'l' ? h.l || 0 : it.side === 'r' ? h.r || 0 : Math.max(h.l || 0, h.r || 0); }
@@ -206,15 +248,15 @@ function create(canvas, opts = {}) {
 
   /* ---------- Kamera ---------- */
   function eye() { const c = Math.cos(H.pitch); return [H.target[0] + Math.sin(H.yaw) * c * H.dist, H.target[1] + Math.sin(H.pitch) * H.dist, H.target[2] + Math.cos(H.yaw) * c * H.dist]; }
-  /** Der Körper steht mittig in der freien Fläche: inset = verdeckte Pixel links und rechts. */
+  /** Der Körper steht mittig in der freien Fläche: inset = verdeckte Pixel links, rechts und unten. */
   function matrices(w, h) {
     const shift = (H.inset[0] - H.inset[1]) / Math.max(1, canvas.clientWidth);
     const e = eye();
-    return { vp: mul(perspective(FOV, w / h, 0.05, 20, shift, 0), lookAt(e, H.target)), eye: e };
+    return { vp: mul(perspective(FOV, w / h, 0.05, 20, shift, (H.inset[2] || 0) / Math.max(1, canvas.clientHeight)), lookAt(e, H.target)), eye: e };
   }
   function fit(size, wide) {
     const w = Math.max(80, canvas.clientWidth - H.inset[0] - H.inset[1]), h = Math.max(80, canvas.clientHeight), t = Math.tan(FOV / 2);
-    return Math.max(size / 2 / t, wide / 2 / t * h / w);
+    return Math.max(size / 2 / t * h / Math.max(80, h - (H.inset[2] || 0)), wide / 2 / t * h / w);
   }
   function home() { return { dist: Math.max(fit(1.95, 0.86), 2), target: HOME.target.slice() }; }
   function flyTo(to, ms) {
@@ -246,12 +288,15 @@ function create(canvas, opts = {}) {
     const dpr = Math.min(2, root.devicePixelRatio || 1), w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; pickDirty = true; dirty = true; }
   }
+  /** Strichstärke der Nerven: aus der Ferne dicker, damit auch dünne Äste zu sehen sind. */
+  const thick = () => Math.min(0.0022, Math.max(0.0003, H.dist * 0.00052));
   const range = (k) => gl.drawElements(gl.TRIANGLES, H.meta.ranges[k][1], gl.UNSIGNED_INT, H.meta.ranges[k][0] * 4);
   function common(M) {
     const { u } = R.main, m = H.meta;
     gl.useProgram(R.main.p); gl.bindVertexArray(R.vao);
     gl.uniformMatrix4fv(u.uVP, false, M.vp); gl.uniform3fv(u.uMin, m.min); gl.uniform3fv(u.uSize, m.max.map((v, i) => v - m.min[i]));
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.state); gl.uniform1i(u.uState, 0);
+    gl.uniform1f(u.uGrow, 0); gl.uniform1f(u.uCut, 1); gl.uniform1f(u.uAmt, 1); gl.uniform1f(u.uVeil, 0);
   }
   function draw() {
     resize();
@@ -261,17 +306,34 @@ function create(canvas, opts = {}) {
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     common(M);
-    gl.uniform3fv(u.uEye, M.eye); gl.uniform3f(u.uKey, 0.5 * Math.cos(H.yaw), 0.62, -0.5 * Math.sin(H.yaw)); gl.uniform3fv(u.uHolo, colors.holo); gl.uniform3fv(u.uAccent, colors.accent); gl.uniform3fv(u.uPain, colors.pain); gl.uniform3fv(u.uDeep, colors.deep);
+    gl.uniform3fv(u.uEye, M.eye); gl.uniform3f(u.uKey, 0.5 * Math.cos(H.yaw), 0.62, -0.5 * Math.sin(H.yaw)); gl.uniform3fv(u.uHolo, colors.holo); gl.uniform3fv(u.uAccent, colors.accent); gl.uniform3fv(u.uPain, colors.pain); gl.uniform3fv(u.uDeep, colors.deep); gl.uniform3fv(u.uNerve, colors.nerve); gl.uniform3fv(u.uFascia, colors.fascia);
     gl.uniform1f(u.uTime, time); gl.uniform1f(u.uSkin, H.group ? 0.45 : 1); gl.uniform1f(u.uFocus, H.group ? 1 : 0);
     gl.uniform4fv(u.uZone, zoneUniform());
-    if (H.bones) { gl.uniform1i(u.uPass, 0); range('bone'); }
-    gl.uniform1i(u.uPass, 1); range('muscle');
-    // Leuchtende Teile: addieren, Tiefe nur prüfen. Alpha bleibt, damit die Bühne durchscheint.
-    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false);
-    if (H.group || H.deep) { gl.uniform1i(u.uPass, 2); range('muscle'); }
-    if (H.group) { // MAX statt Addieren: viele Lagen übereinander (Fuß, Hand) sollen nicht weiß ausbrennen
-      gl.disable(gl.DEPTH_TEST); gl.blendEquation(gl.MAX); gl.uniform1i(u.uPass, 5); range('muscle'); gl.blendEquation(gl.FUNC_ADD); gl.enable(gl.DEPTH_TEST);
+    const fas = Math.min(1, Math.max(0, 1 - H.now)), ner = Math.min(1, Math.max(0, H.now - 1)), kind = H.group ? (H.items.find(it => it.group === H.group) || {}).kind : '';
+    const pass = (n, k, cut = 1, amt = 1, grow = 0) => { gl.uniform1i(u.uPass, n); gl.uniform1f(u.uCut, cut); gl.uniform1f(u.uAmt, amt); gl.uniform1f(u.uGrow, grow); range(k); };
+    gl.uniform1f(u.uVeil, fas);
+    if (H.bones && ner < 1) pass(0, 'bone', 1 - ner);
+    if (ner < 1) pass(1, 'muscle', 1 - ner);
+    if (ner > 0) pass(9, 'nerve', 1 - ner, 1, thick());
+    if (fas > 0) { // erst nur die Tiefe, dann die Farbe: so scheint genau eine Lage durch, nicht viele übereinander
+      gl.colorMask(false, false, false, false); pass(11, 'fascia', fas, 1, 0.0008); gl.colorMask(true, true, true, true);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      pass(12, 'fascia', fas, 1, 0.0008);
     }
+    // Leuchtende Teile: aufhellen statt stumpf addieren, sonst brennen viele Lagen (Fuß, Hand) weiß aus. Tiefe nur prüfen.
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    if (ner > 0) {
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+      pass(10, 'nerve', 1 - ner, 1, thick() * 3.2);
+      pass(7, 'muscle', 1 - ner); if (H.bones) pass(8, 'bone', 1 - ner);
+      gl.disable(gl.CULL_FACE);
+    }
+    if ((H.group || H.deep) && ner < 1) pass(2, 'muscle', 1 - ner, 1 - fas * 0.6);
+    if ((H.group || H.deep) && fas > 0) pass(2, 'fascia', fas, 0.7);
+    if (kind) { // MAX statt Addieren: viele Lagen übereinander (Fuß, Hand) sollen nicht weiß ausbrennen
+      gl.disable(gl.DEPTH_TEST); gl.blendEquation(gl.MAX); pass(5, kind, 1, 1, kind === 'nerve' ? thick() : 0); gl.blendEquation(gl.FUNC_ADD); gl.enable(gl.DEPTH_TEST);
+    }
+    gl.uniform1f(u.uGrow, 0); gl.uniform1f(u.uCut, 1);
     if (H.skin) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.uniform1i(u.uPass, 3); range('skin'); gl.disable(gl.CULL_FACE); }
     if (!H.group) {
       const f = R.floor; gl.useProgram(f.p); gl.bindVertexArray(R.quad);
@@ -313,9 +375,10 @@ function create(canvas, opts = {}) {
       gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
       common(M);
-      // Mit Auswahl: erst die übrigen Muskeln, dann davor die gewählte Gruppe. So lässt sich direkt weiterklicken.
-      if (H.group) { gl.uniform1i(R.main.u.uPass, 6); range('muscle'); gl.clear(gl.DEPTH_BUFFER_BIT); }
-      gl.uniform1i(R.main.u.uPass, 4); range('muscle'); gl.bindVertexArray(null);
+      // Anklicken lässt sich die Ebene, bei der der Regler steht. Mit Auswahl: erst die übrigen Teile, dann davor die gewählte Gruppe. So lässt sich direkt weiterklicken.
+      const k = kindAt(H.layer); if (k === 'nerve') gl.uniform1f(R.main.u.uGrow, thick() * 2);
+      if (H.group) { gl.uniform1i(R.main.u.uPass, 6); range(k); gl.clear(gl.DEPTH_BUFFER_BIT); }
+      gl.uniform1i(R.main.u.uPass, 4); range(k); gl.bindVertexArray(null);
       pickDirty = false;
     }
     const px = Math.round(x * s), py = Math.round(h - y * s), r = 3, W = r * 2 + 1, out = new Uint8Array(W * W * 4);
@@ -332,7 +395,7 @@ function create(canvas, opts = {}) {
     if (!items.length) return null;
     const M = matrices(canvas.clientWidth, canvas.clientHeight), pts = items.filter(it => !items.some(o => o.side === 'l') || it.side !== 'r');
     const pr = p => { const v = M.vp, x = v[0] * p[0] + v[4] * p[1] + v[8] * p[2] + v[12], y = v[1] * p[0] + v[5] * p[1] + v[9] * p[2] + v[13], w = v[3] * p[0] + v[7] * p[1] + v[11] * p[2] + v[15]; return [(x / w + 1) / 2 * canvas.clientWidth, (1 - y / w) / 2 * canvas.clientHeight]; };
-    const a = [pts, framed ? [] : items.filter(it => it.side === 'r')].filter(l => l.length).map(l => { const b = box(l); return pr(b.lo.map((v, i) => (v + b.hi[i]) / 2)); });
+    const a = [pts, framed ? [] : items.filter(it => it.side === 'r')].filter(l => l.length).map(l => { const b = box(l), c = b.lo.map((v, i) => (v + b.hi[i]) / 2), far = it => it.at.reduce((s, v, i) => s + (v - c[i]) ** 2, 0); return pr(l.reduce((p, q) => (far(q) < far(p) ? q : p)).at); });
     return a.sort((p, q) => q[0] - p[0])[0];
   }
 
@@ -343,7 +406,7 @@ function create(canvas, opts = {}) {
   function frame(t) {
     if (!visible()) { running = false; return; }
     const still = calm(), slow = H.mini || t - idleAt > 1500, gap = last ? t - last : 16;
-    if (fly || dirty || !slow || gap >= 32) {
+    if (fly || dirty || !slow || gap >= 32) { // dirty bleibt an, solange der Regler nachläuft
       const dt = Math.min(100, gap) / 1000; last = t;
       if (!still) time += dt;
       if (fly) {
@@ -351,7 +414,7 @@ function create(canvas, opts = {}) {
         H.yaw = a.yaw + (b.yaw - a.yaw) * k; H.pitch = a.pitch + (b.pitch - a.pitch) * k; H.dist = a.dist + (b.dist - a.dist) * k; H.target = a.target.map((v, i) => v + (b.target[i] - v) * k);
         if (fly.t >= 1) fly = null; pickDirty = true;
       } else if (H.spin && !still && !H.group && !drag && !over) { H.yaw += dt * 0.22; pickDirty = true; }
-      dirty = false;
+      if (H.now !== H.layer) { const d = H.layer - H.now; H.now = still || Math.abs(d) < 0.004 ? H.layer : H.now + d * (1 - Math.exp(-dt * 9)); dirty = true; } else dirty = false;
       draw();
       if (opts.onFrame) opts.onFrame(H);
     }
@@ -405,10 +468,10 @@ function create(canvas, opts = {}) {
   H.promise = load().then(m => { if (!destroyed) { setup(m); Object.assign(H, home()); invalidate(); } return H; }).catch(e => { H.error = String((e && e.message) || e); throw e; });
   H.promise.catch(() => {});
   Object.assign(H, {
-    set(o) { Object.assign(H, o); sync(); }, focus, zoom: f => zoom(f, true), flyTo, theme, anchor, pickAt, invalidate, home: ms => flyTo({ ...home(), pitch: 0.06 }, ms),
+    set(o, jump) { Object.assign(H, o); if (jump) H.now = H.layer; sync(); }, kind: () => kindAt(H.layer), focus, zoom: f => zoom(f, true), flyTo, theme, anchor, pickAt, invalidate, home: ms => flyTo({ ...home(), pitch: 0.06 }, ms),
     destroy() { destroyed = true; cancelAnimationFrame(raf); if (ro) ro.disconnect(); if (io) io.disconnect(); document.removeEventListener('visibilitychange', onVis); const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
   });
   return H;
 }
-DF.body3d = { create, load };
+DF.body3d = { create, load, kindAt };
 })(typeof window !== 'undefined' ? window : globalThis);
