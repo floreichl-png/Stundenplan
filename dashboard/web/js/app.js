@@ -4,7 +4,7 @@
 const DF = root.DF, FF = root.FF;
 const { esc, toast, fly, modal, closeModal, modalOpen, confetti, tip, untip, pad } = DF.ui;
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const FOODFLOW_VERSION = '9.7';
 const CACHE_KEY = 'dayflow-cache';
 const STALE_MS = 10 * 60e3, REFRESH_MS = 30 * 60e3;
@@ -24,7 +24,7 @@ const S = {
   frame: null, frameReady: false, pendingFood: null, loading: false, onbStep: 0, day: '', minute: '', confirm: null
 };
 const errors = [];
-root.addEventListener('error', e => errors.push(String(e.message || e)));
+root.addEventListener('error', e => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(String(e.message || e)); }); // harmloser Hinweis des Browsers, kein Fehler
 root.addEventListener('unhandledrejection', e => errors.push(String((e.reason && e.reason.message) || e.reason)));
 
 const now = () => (FIXED_NOW ? new Date(FIXED_NOW) : new Date());
@@ -245,7 +245,7 @@ function ctx() {
 function focusKey(el) {
   if (!el || !el.dataset || !el.dataset.action) return null;
   const d = el.dataset;
-  return `[data-action="${d.action}"]` + ['id', 'k', 'key', 'view', 'v', 'n'].filter(a => d[a] != null).map(a => `[data-${a}="${CSS.escape(d[a])}"]`).join('');
+  return `[data-action="${d.action}"]` + ['id', 'k', 'key', 'view', 'v', 'n', 'group', 'part', 'side'].filter(a => d[a] != null).map(a => `[data-${a}="${CSS.escape(d[a])}"]`).join('');
 }
 function renderChrome(c) {
   document.getElementById('nav').innerHTML = DF.views.nav(c);
@@ -258,28 +258,35 @@ function renderStatus() {
 }
 /** opts.passive: Neuzeichnen ohne Nutzeraktion (Uhr, Speicher-Ereignis) – Formulare werden dabei nicht angefasst. */
 function render(opts = {}) {
-  const c = ctx(), view = document.getElementById('view'), food = document.getElementById('food');
+  const c = ctx(), view = document.getElementById('view'), food = document.getElementById('food'), body = document.getElementById('body');
   renderChrome(c);
+  DF.bodyView.ctx(c);
+  body.hidden = S.view !== 'body';
+  if (S.view === 'body') { view.hidden = food.hidden = true; DF.bodyView.render(c, BODY); return; }
   if (S.view === 'food') { view.hidden = true; food.hidden = false; renderFoodHead(c); ensureFrame(); return; }
   food.hidden = true; view.hidden = false;
   if (opts.passive && S.view === 'settings') return;
+  if (S.view === 'today') { DF.home.render(view, c, HOME); return; }
   const active = view.contains(document.activeElement) ? focusKey(document.activeElement) : null;
   const scroll = view.scrollTop;
-  view.innerHTML = S.view === 'week' ? DF.views.week(c) : S.view === 'progress' ? DF.views.progress(c) : S.view === 'settings' ? DF.views.settings(c) : DF.views.today(c);
+  view.innerHTML = S.view === 'week' ? DF.views.week(c) : S.view === 'progress' ? DF.views.progress(c) : DF.views.settings(c);
   view.scrollTop = scroll;
   if (active) { const el = view.querySelector(active); if (el) el.focus({ preventScroll: true }); }
   const heat = view.querySelector('.heat-wrap');
   if (heat) heat.scrollLeft = heat.scrollWidth;
 }
+const HOME = { save: () => saveDf(), onLayout: () => { const slot = document.querySelector('#view [data-holo-slot]'); if (slot && S.view === 'today') DF.bodyView.place(slot, true); } };
+const BODY = { save: () => { saveDf(); }, render: () => render(), go: () => { closeModal(); go('body'); render(); } };
 function go(v) {
   if (v === 'progress' && !S.df.prefs.game) v = 'today';
-  if (!['today', 'week', 'food', 'progress', 'settings'].includes(v)) v = 'today';
+  if (!['today', 'week', 'food', 'body', 'progress', 'settings'].includes(v)) v = 'today';
   const changed = v !== S.view;
   S.view = v;
+  if (changed && DF.home.editing) DF.home.setEditing(false);
   if (changed) document.getElementById('view').scrollTop = 0;
   untip();
   render();
-  if (changed && v !== 'food') document.getElementById('view').focus({ preventScroll: true });
+  if (changed && v !== 'food' && v !== 'body') document.getElementById('view').focus({ preventScroll: true });
 }
 
 /* ---------- Dialoge ---------- */
@@ -459,6 +466,36 @@ const ACTIONS = {
   skin: el => setTheme(el.dataset.v, theme().mode),
   mode: el => setTheme(theme().skin, el.dataset.v),
   onboarding: () => showOnboarding(1),
+  ...DF.bodyView.ACTIONS,
+  'w-edit': () => { closeModal(); if (S.view !== 'today') go('today'); DF.home.setEditing(true); render(); },
+  'w-done': () => { DF.home.setEditing(false); render(); },
+  'w-gallery': () => { if (!DF.home.editing) { DF.home.setEditing(true); render(); } modal(DF.views.gallery(ctx()), { cls: 'wide', label: 'Modul hinzufügen' }); },
+  'w-templates': () => { if (!DF.home.editing) { DF.home.setEditing(true); render(); } modal(DF.views.templates(), { label: 'Vorlagen' }); },
+  'w-add': el => { const id = DF.home.add(el.dataset.type); if (!id) return; closeModal(); DF.home.reveal(id); toast(`${DF.layout.TYPES[el.dataset.type].title} hinzugefügt`, { icon: 'check' }); },
+  'w-remove': el => { DF.home.remove(el.dataset.id); toast('Entfernt. „Rückgängig“ holt es zurück.', { icon: 'check' }); },
+  'w-width': el => DF.home.width(el.dataset.id, Number(el.dataset.n)),
+  'w-template': el => { closeModal(); DF.home.template(el.dataset.v); document.getElementById('view').scrollTop = 0; },
+  'w-undo': () => DF.home.undo(),
+  'rec-done': el => { const b = S.df.body.done, k = today(), list = b[k] || (b[k] = []), i = list.indexOf(el.dataset.id); if (i < 0) list.push(el.dataset.id); else list.splice(i, 1); saveDf(); render(); },
+  water: el => { const t = S.df.tools, k = today(), n = Math.max(0, Math.min(40, (t.water[k] || 0) + Number(el.dataset.n))); if (n) t.water[k] = n; else delete t.water[k]; saveDf(); render(); if (n === t.waterGoal && el.dataset.n > 0) toast('Trinkziel erreicht', { icon: 'check' }); },
+  'water-goal': el => { const t = S.df.tools; t.waterGoal = Math.max(4, Math.min(20, t.waterGoal + Number(el.dataset.n))); saveDf(); render(); },
+  sleep: el => { const s = S.df.tools.sleep, k = today(); const h = s[k] ? s[k] + Number(el.dataset.n) : 8; if (h > 0 && h <= 16) s[k] = h; else delete s[k]; saveDf(); render(); },
+  'todo-add': el => {
+    const input = el.closest('.todo-add').querySelector('input'), text = input.value.trim(), t = S.df.tools;
+    if (text) { t.todos.push({ id: Math.max(0, ...t.todos.map(x => x.id)) + 1, text: text.slice(0, 200), done: '' }); if (t.todos.length > 100) t.todos.shift(); input.value = ''; saveDf(); render(); }
+    const again = document.querySelector('[data-todo-input]'); if (again) again.focus();
+  },
+  'todo-done': el => { const x = S.df.tools.todos.find(t => t.id === Number(el.dataset.id)); if (x) { x.done = x.done ? '' : today(); saveDf(); render(); } },
+  'todo-del': el => { S.df.tools.todos = S.df.tools.todos.filter(t => t.id !== Number(el.dataset.id)); saveDf(); render(); },
+  'todo-clear': () => { S.df.tools.todos = S.df.tools.todos.filter(t => !t.done); saveDf(); render(); },
+  'timer-start': el => {
+    const old = S.df.tools.timer, n = Number(el.dataset.n) * 60, total = n || (old && old.total) || 1500, left = n || (old && DF.views.timerLeft(old)) || total;
+    S.df.tools.timer = { mode: el.dataset.v || (old && old.mode) || 'focus', total, left, end: Date.now() + left * 1000 }; saveDf(); render(); timerTick();
+  },
+  'timer-pause': () => { const t = S.df.tools.timer; if (!t) return; t.left = DF.views.timerLeft(t); t.end = 0; saveDf(); render(); },
+  'timer-reset': () => { S.df.tools.timer = null; saveDf(); render(); },
+  'count-edit': el => modal(DF.views.countDialog(el.dataset.id, S.df.home.data[el.dataset.id]), { label: 'Countdown' }),
+  'count-save': el => { S.df.home.data[el.dataset.id] = { title: document.getElementById('cdTitle').value.trim().slice(0, 60), date: document.getElementById('cdDate').value }; saveDf(); closeModal(); render(); },
   'onb-next': el => {
     if (el.dataset.step === '1') {
       const n = document.getElementById('onbName');
@@ -485,7 +522,30 @@ const ACTIONS = {
   'confirm-no': () => { const r = S.confirm; S.confirm = null; if (r) r(false); closeModal(); }
 };
 
+/* ---------- Fokus-Timer ---------- */
+let timerId = null;
+function timerTick() {
+  clearTimeout(timerId);
+  const t = S.df && S.df.tools.timer;
+  if (!t || !t.end) return;
+  const left = DF.views.timerLeft(t);
+  if (!left) {
+    S.df.tools.timer = null; saveDf(); render({ passive: true });
+    toast(t.mode === 'focus' ? 'Geschafft! Zeit für eine kurze Pause.' : 'Pause vorbei, weiter geht’s.', { icon: 'clock', ms: 9000 });
+    return;
+  }
+  document.querySelectorAll('[data-timer-text]').forEach(el => { el.textContent = DF.views.timerText(t); });
+  document.querySelectorAll('[data-timer-ring]').forEach(el => { el.style.strokeDashoffset = 2 * Math.PI * 54 * (1 - left / t.total); });
+  timerId = setTimeout(timerTick, 500);
+}
+
 /* ---------- Ereignisse ---------- */
+document.addEventListener('input', e => {
+  const id = e.target.dataset && e.target.dataset.note; if (!id) return;
+  S.df.home.data[id] = { text: e.target.value.slice(0, 5000) };
+  clearTimeout(S.noteTimer); S.noteTimer = setTimeout(saveDf, 400);
+});
+root.addEventListener('pagehide', () => { if (S.df && S.noteTimer) DF.store.save(LS, S.df); });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
   if (el && !el.disabled) {
@@ -501,15 +561,21 @@ document.addEventListener('change', e => {
   if (f === 'remindMin') { S.df.prefs.remindMin = Number(e.target.value) || 5; saveDf(); scheduleReminders(); }
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-todo-input]')) { e.preventDefault(); ACTIONS['todo-add'](e.target); }
+  if (S.view === 'today' && DF.home.key(e)) return;
   if (e.key === 'Enter' && e.target.id === 'feedUrl') { e.preventDefault(); ACTIONS['feed-save'](); }
   if (e.key === 'Enter' && e.target.id === 'onbUrl') { e.preventDefault(); ACTIONS['onb-feed'](); }
   if (e.key === 'Enter' && e.target.id === 'onbName') { e.preventDefault(); ACTIONS['onb-next']({ dataset: { step: '1' } }); }
 });
 function onKey(e) {
   if (e.key === 'Escape' && modalOpen() && !S.onbStep) { closeModal(); return; }
+  if (e.key === 'Escape' && !modalOpen() && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) {
+    if (S.view === 'today' && DF.home.editing) { if (!DF.home.cancelDrag()) ACTIONS['w-done'](); return; }
+    if (S.view === 'body' && DF.bodyView.back()) return;
+  }
   const mod = e.metaKey || e.ctrlKey;
   if (!mod || e.altKey || e.shiftKey) return;
-  const map = { 1: 'today', 2: 'week', 3: 'food', 4: 'progress', ',': 'settings' };
+  const map = { 1: 'today', 2: 'week', 3: 'food', 4: 'body', 5: 'progress', ',': 'settings' };
   if (map[e.key]) { e.preventDefault(); if (!S.onbStep) { closeModal(); go(map[e.key]); } }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); refresh(true); }
 }
@@ -560,6 +626,10 @@ function seedDemo() {
     for (let i = 1; i <= 6; i++) d.game.checkins[DF.tt.addDays(today(), -i)] = i % 2 ? '06:48' : '07:20';
     d.game.checkins[today()] = '06:55';
     d.game.study[DF.tt.addDays(today(), -1)] = true;
+    const ago = n => DF.tt.addDays(today(), -n);
+    d.body.log = { [ago(2)]: { hamstrings: { r: 2 } }, [ago(1)]: { hamstrings: { r: 2 }, wade: { l: 1, r: 1 } }, [today()]: { hamstrings: { r: 1 }, wade: { l: 2 } } };
+    d.tools.water[today()] = 3; [7.5, 8.25, 7, 8, 8.5, 7.75, 8.25].forEach((h, i) => { d.tools.sleep[ago(6 - i)] = h; });
+    d.tools.todos = [{ id: 1, text: 'Spikes einpacken', done: '' }, { id: 2, text: 'Referat vorbereiten', done: '' }];
     DF.store.save(LS, d);
   }
   if (!LS.getItem(DF.food.KEY)) {
@@ -580,13 +650,14 @@ async function start() {
   S.day = today();
   const v = params.get('view');
   if (v) S.view = v;
+  DF.bodyView.init(BODY);
   initFeed(); readFood();
   if (S.df.onboarded) checkin();
   evaluate({ quiet: DEMO_PARAM });
   render();
   if (S.view === 'food') openFoodTab(params.get('tab') || 'plan');
   if (!S.df.onboarded) showOnboarding(1);
-  afterTimetable();
+  afterTimetable(); timerTick();
   if (S.feed.mode === 'live' && (S.feed.status !== 'ok' || !S.feed.updated || Date.now() - S.feed.updated > STALE_MS)) refresh(false);
   setInterval(tick, 15000);
   setInterval(() => { if (S.feed.mode === 'live') refresh(false); }, REFRESH_MS);
@@ -597,7 +668,7 @@ async function start() {
 
 DF.app = {
   version: VERSION,
-  errors,
+  errors, focusKey,
   command(name, arg) {
     if (name === 'nav') { if (!S.onbStep) { closeModal(); go(arg); } }
     else if (name === 'refresh') refresh(true);
@@ -606,7 +677,7 @@ DF.app = {
     else if (name === 'settings') { closeModal(); go('settings'); }
   },
   flushBackup: () => (DEMO_PARAM ? null : backupText()),
-  snapshot: () => ({ view: S.view, xp: S.g && S.g.xp, level: S.g && S.g.level.level, feed: S.feed.status, lessons: S.T ? S.T.lessons.length : 0, food: !!S.food, errors: errors.slice() }),
+  snapshot: () => ({ view: S.view, xp: S.g && S.g.xp, level: S.g && S.g.level.level, feed: S.feed.status, lessons: S.T ? S.T.lessons.length : 0, food: !!S.food, holo: DF.bodyView.status(), holoTries: DF.bodyView.tries, errors: errors.slice() }),
   _state: S
 };
 

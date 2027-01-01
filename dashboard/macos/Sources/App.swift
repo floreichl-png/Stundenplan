@@ -171,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let viewItem = NSMenuItem()
         main.addItem(viewItem)
         let viewMenu = NSMenu(title: "Darstellung")
-        for (title, id, key) in [("Heute", "today", "1"), ("Stundenplan", "week", "2"), ("Ernährung", "food", "3"), ("Erfolge", "progress", "4")] {
+        for (title, id, key) in [("Heute", "today", "1"), ("Stundenplan", "week", "2"), ("Ernährung", "food", "3"), ("Körper", "body", "4"), ("Erfolge", "progress", "5")] {
             let it = item(viewMenu, title, #selector(navigate(_:)), key, target: self)
             it.representedObject = id
         }

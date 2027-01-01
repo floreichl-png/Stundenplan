@@ -11,7 +11,7 @@ final class Selftest {
     private let output: URL
     private weak var app: AppDelegate?
     private var started = false
-    private let views = ["today", "week", "food", "progress", "settings"]
+    private let views = ["today", "week", "food", "body", "progress", "settings"]
 
     init(outputDirectory: URL) {
         output = outputDirectory
@@ -49,9 +49,25 @@ final class Selftest {
         }
         let view = views[index]
         web.command("nav", view)
+        if view == "body" {
+            awaitHologram(until: Date().addingTimeInterval(25)) { [weak self] in
+                self?.snapshot(name: view) { self?.step(index + 1) }
+            }
+            return
+        }
         let wait: Double = view == "food" ? 3.0 : 1.2
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             self?.snapshot(name: view) { self?.step(index + 1) }
+        }
+    }
+
+    /// Wartet, bis das Hologramm steht (oder die Zeit um ist), und dann noch kurz auf das erste Bild.
+    private func awaitHologram(until deadline: Date, then next: @escaping () -> Void) {
+        app?.web.webView.evaluateJavaScript("DF.bodyView.status()") { [weak self] result, _ in
+            let ready = (result as? String) == "bereit"
+            DispatchQueue.main.asyncAfter(deadline: .now() + (ready ? 1.5 : 0.5)) {
+                if ready || Date() > deadline { next() } else { self?.awaitHologram(until: deadline, then: next) }
+            }
         }
     }
 

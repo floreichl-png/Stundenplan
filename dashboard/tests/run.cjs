@@ -467,6 +467,63 @@ test('native: Menüleiste ein- und ausblenden wird an die Mac-App gemeldet', () 
   } finally { delete globalThis.webkit; delete require.cache[require.resolve(modPath)]; }
 });
 
+/* ---------------- Modulare Startseite ---------------- */
+const layout = require(path.join(WEB, 'js', 'layout.js'));
+const info = require(path.join(WEB, 'js', 'body-info.js'));
+const parts = require(path.join(WEB, 'js', 'body-parts.js'));
+
+test('layout: Reihe füllen, Lücken nutzen, Kanten bündig, nichts überlappt', () => {
+  const p = layout.pack([{ id: 'a', w: 4, h: 500 }, { id: 'b', w: 8, h: 200 }, { id: 'c', w: 4, h: 280 }, { id: 'd', w: 12, h: 100 }], 16);
+  eq([p.pos.b.x, p.pos.b.y], [4, 0]); eq([p.pos.c.x, p.pos.c.y, p.pos.c.h], [4, 216, 284], 'c steht unter b und schließt unten ab');
+  eq([p.pos.d.y, p.height], [516, 616]);
+  let seed = 3; const rnd = n => (seed = (seed * 16807) % 2147483647) % n;
+  for (let run = 0; run < 300; run++) {
+    const items = Array.from({ length: 1 + rnd(14) }, (_, i) => ({ id: 'w' + i, w: layout.WIDTHS[rnd(5)], h: 100 + rnd(500), fixed: rnd(3) === 0 })), q = layout.pack(items, 16), l = Object.values(q.pos);
+    eq(l.length, items.length);
+    for (const a of l) { ok(a.x >= 0 && a.x + a.w <= 12 && a.y + a.h <= q.height); for (const b of l) if (a !== b) ok(a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h, 'Überlappung im Lauf ' + run); }
+  }
+});
+test('layout: alte Daten bekommen die Standardseite, kaputte werden repariert, leer bleibt leer', () => {
+  eq(store.migrate({ onboarded: true }).home.widgets.map(w => w.id), layout.fromTemplate('standard').map(w => w.id));
+  eq(store.migrate({ home: { widgets: [] } }).home.widgets, []);
+  const d = store.migrate({ home: { widgets: [{ id: 'tt', type: 'tt', w: 5, h: 999 }, { type: 'tt' }, { type: 'gibtsnicht' }, { id: 'note-2', type: 'note' }, { id: '"><x', type: 'note' }, null, { type: 'constructor' }], data: { 'note-2': { text: 'a' }, __proto__: { x: 1 }, 'count-1': { title: 'WK', date: 'morgen' } } } });
+  eq(d.home.widgets, [{ id: 'tt', type: 'tt', w: 4, h: 60 }, { id: 'note-2', type: 'note', w: 4, h: 0 }]);
+  eq(d.home.data, { 'note-2': { text: 'a' }, 'count-1': { title: 'WK', date: '' } });
+});
+test('layout: Vorlagen sind gültig, entfernte Notizen kommen zurück', () => {
+  for (const k of Object.keys(layout.TEMPLATES)) { const l = layout.fromTemplate(k); eq(layout.clean(l), l, k); }
+  eq(layout.create('note', [], { 'note-3': { text: 'x' } }).id, 'note-3');
+  eq(layout.create('note', [{ id: 'note-1' }], { 'note-1': {} }).id, 'note-2');
+});
+test('store: Schmerz, Aufgaben, Trinken und Schlaf werden geprüft', () => {
+  const d = store.migrate({ body: { log: { '2026-12-14': { wade: { l: 2, r: 9 }, quatsch: { l: 1 } }, x: {} }, done: { '2026-12-14': ['sleep', 'sleep', '<x>'] } }, tools: { todos: [{ text: 'a' }, { text: ' ' }, 5], water: { '2026-12-14': 3, '2026-12-15': -1 }, waterGoal: 99, sleep: { '2026-12-14': 7.6 }, timer: { mode: 'focus', total: 1500, end: 5, left: 9 } } });
+  eq(d.body, { log: { '2026-12-14': { wade: { l: 2 } } }, done: { '2026-12-14': ['sleep'] } });
+  eq(d.tools, { todos: [{ id: 1, text: 'a', done: '' }], water: { '2026-12-14': 3 }, waterGoal: 8, sleep: { '2026-12-14': 7.5 }, timer: { mode: 'focus', total: 1500, end: 5, left: 9 } });
+  eq(store.migrate(JSON.parse(JSON.stringify(d))), d, 'zweimal prüfen ändert nichts');
+});
+
+/* ---------------- Körper ---------------- */
+test('Körper: jede Gruppe hat Muskeln, Text, Regeneration und Schmerzbilder mit Arzt-Hinweis', () => {
+  const groups = [...new Set(parts.PARTS.map(p => p.group))].sort();
+  eq(Object.keys(info.GROUPS).sort(), groups); eq(info.ORDER.slice().sort(), groups);
+  for (const g of Object.values(info.GROUPS)) {
+    ok(g.text.length > 60 && g.text.length < 330 && g.regen.length >= 3 && g.pains.length >= 2, g.key);
+    for (const p of g.pains) { ok(info.LEVELS[p.level] && p.feel && p.cause && p.help.length && p.doctor, g.key + ' ' + p.label); ok(p.zone.from >= 0 && p.zone.to <= 1 && p.zone.from < p.zone.to); for (const k of p.zone.keys || []) eq(parts.byKey[k].group, g.key, p.label); }
+  }
+});
+test('Körper: Modell passt zu den Muskeln', () => {
+  const dir = path.join(WEB, 'assets', 'body'), m = JSON.parse(fs.readFileSync(path.join(dir, 'body.json'), 'utf8'));
+  eq(fs.statSync(path.join(dir, 'body.bin')).size, m.vertices * 12 + m.indices * 4);
+  const keys = new Set(m.items.map(i => i[0]));
+  for (const p of parts.PARTS) { ok(keys.has(p.key), p.key + ' fehlt im Modell'); const s = m.items.filter(i => i[0] === p.key).map(i => i[1]).sort(); eq(s, p.mid ? [''] : ['l', 'r'], p.key); }
+  ok(fs.readFileSync(path.join(dir, 'LIZENZ.md'), 'utf8').includes('CC BY-SA 4.0'));
+});
+test('Körper: Regeneration schont schmerzende Muskeln, Suche findet deutsch und lateinisch', () => {
+  const r = info.recovery({ training: true, yesterdayTraining: true, log: { wade: { l: 3 } }, hour: 15 });
+  ok(r[0].title.includes('nicht belasten')); ok(!r.some(i => i.id === 'roll'), 'kein Ausrollen bei schmerzendem Bein'); ok(r.length >= 3 && r.length <= 5);
+  eq(info.search('gluteus max', parts.PARTS)[0], { group: 'gesaess', part: 'gluteusmax' }); eq(info.search('gesass', parts.PARTS)[0].group, 'gesaess'); eq(info.search('  ', parts.PARTS), []);
+});
+
 /* ---------------- Ablauf ---------------- */
 let failed = 0;
 for (const t of tests) {
